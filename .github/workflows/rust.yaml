@@ -1,5 +1,6 @@
 name: Rust quality
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [main]
@@ -7,11 +8,15 @@ permissions:
   contents: read
 jobs:
   check:
+    name: Rust tests
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Install Rustfmt and Clippy
         run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.96.0 fmt --all --check

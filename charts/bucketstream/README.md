@@ -7,11 +7,10 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
 
 ## Prepare
 
-1. Publish an image. The repository's Container workflow builds amd64 and arm64
-   images to `ghcr.io/autotradelab/bucketstream` on pushes to `main`, version tags,
-   or manual dispatch, using native builders. Use the full published commit SHA
-   as `image.tag` for the combined image, or `<SHA>-amd64` / `<SHA>-arm64` to
-   deploy one architecture as soon as its individual build is published.
+1. Use an approved image release from `ghcr.io/autotradelab/bucketstream`. Set
+   `image.tag` to the published version (for example `1.2.3`) or the full
+   published commit SHA. Both tags select the native amd64 or arm64 image.
+   [Release procedure](../../docs/deployment.md#approve-a-container-release)
    To deploy an immutable image reference, set `image.digest` to the published
    manifest's `sha256:…` digest. This takes precedence over `image.tag`.
    Alternatively build and push to your own registry:

@@ -109,7 +109,7 @@ DB-IP Country Lite is licensed under CC BY 4.0. Bucketstream credits DB-IP in th
 
 ### Container build and runtime
 
-`docker compose build bucketstream` builds the image for your local Docker platform. The Container workflow builds native Linux amd64 and arm64 images, publishes them to GHCR with BuildKit SBOM and provenance attestations, then publishes a multi-architecture manifest. The Dockerfile uses digest-pinned Node and Rust builders and a shell-less Chainguard glibc runtime. It uses locked npm and Cargo dependencies and a checksum-verified DuckDB shared library. Refresh the base digests periodically for OS and toolchain updates. Releases can be deployed from the published manifest digest using `image.digest` in Helm. [Docker build attestations](https://docs.docker.com/build/metadata/attestations/)
+`docker compose build bucketstream` builds the image for your local Docker platform. The Container workflow builds native Linux amd64 and arm64 images, publishes them to GHCR with BuildKit SBOM and provenance attestations, then publishes a multi-architecture manifest. The Dockerfile uses digest-pinned Node and Rust builders and a shell-less Chainguard glibc runtime. It uses locked pnpm and Cargo dependencies and a checksum-verified DuckDB shared library. Refresh the base digests periodically for OS and toolchain updates. Releases can be deployed from the published manifest digest using `image.digest` in Helm. [Docker build attestations](https://docs.docker.com/build/metadata/attestations/)
 
 The server runs as UID and GID `10001`. Compose and Helm mount the root filesystem read-only, drop all Linux capabilities, and block privilege escalation. Compose runs `bucketstream healthcheck` to probe the collector's `/readyz` endpoint. The persistent data directory and temporary `/tmp` mount remain writable. DuckDB downloads its extensions into the data directory when first needed, so deployments with egress restrictions need access to the extension repository as well as object storage.
 
@@ -148,6 +148,13 @@ The worker also stores exact daily unique-visitor and session counts by hostname
 Set `BUCKETSTREAM_HISTORY_RETENTION_DAYS=180` to discard raw events and daily summaries older than the preceding 180 complete UTC days. In Helm, set `historyRetentionDays: 180`. The default `0` keeps older summaries indefinitely. When both cutoffs are enabled, the history cutoff must cover the raw retention window. A day eligible for discard is removed directly, including any summaries that already exist for it.
 
 DuckLake rewrites files with deleted rows in bounded batches, expires snapshots older than seven days, and removes files queued for deletion for at least two days. With S3 checkpoints enabled, the worker publishes the updated catalog before cleaning up obsolete objects. S3 credentials need `s3:DeleteObject` on the archive prefix. Versioned buckets may retain older object versions under their own lifecycle rules. SQLite keeps a 15-minute retry index and restores recent accepted IDs from the archive when replacing the disk. Pending IDs remain protected until the archive write is durable.
+
+### Approve a container release
+
+In **Actions → Release image → Run workflow**, select `main`, enter a release version such as `1.2.3`, and paste the full main commit SHA you reviewed. Submitting the form as `@sebastien-autotradelab` approves that exact revision. If main moves before dispatch, submit again after reviewing the new revision. For a retry, start a fresh dispatch.
+
+The workflow runs Rust, dashboard/tracker, and Helm checks against the approved commit. Native builders export OCI archives with SBOM and provenance. Only the final publish job can write to GHCR. It uses archives from the same run and publishes the version and full SHA as multi-architecture tags. Pull requests, main pushes, and Git tag pushes do not publish images.
+
 
 ## Operational metrics
 
