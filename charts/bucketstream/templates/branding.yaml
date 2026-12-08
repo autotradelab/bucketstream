@@ -1,0 +1,8 @@
+{{- with .Values.dashboard.branding }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "bucketstream.name" $ }}-branding
+data:
+  branding.json: {{ . | toJson | quote }}
+{{- end }}

@@ -1,0 +1,6 @@
+/target/
+/data/
+/sites.json
+/.env
+/.env.hetzner
+/.pnpm-store

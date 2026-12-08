@@ -1,0 +1,49 @@
+name: bucketstream-benchmark
+
+services:
+  rustfs:
+    extends:
+      file: ../compose.yaml
+      service: rustfs
+    ports: !reset []
+
+  bucket-init:
+    extends:
+      file: ../compose.yaml
+      service: bucket-init
+
+  bucketstream:
+    extends:
+      file: ../compose.yaml
+      service: bucketstream
+    build:
+      context: ..
+    ports: !reset []
+    environment:
+      BUCKETSTREAM_SITE_ADMIN: "false"
+      BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND: ${BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND:-0}
+      BUCKETSTREAM_INGEST_IP_BURST: ${BUCKETSTREAM_INGEST_IP_BURST:-200}
+      BUCKETSTREAM_FLUSH_SECONDS: ${BENCHMARK_FLUSH_SECONDS:-1}
+      BUCKETSTREAM_COMPACT_SECONDS: "0"
+      BUCKETSTREAM_RETENTION_DAYS: "0"
+
+  benchmark:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    depends_on:
+      bucketstream:
+        condition: service_healthy
+    volumes:
+      - bucketstream-data:/var/lib/bucketstream:ro
+
+configs:
+  bootstrap_sites:
+    file: ./sites.json
+
+volumes:
+  objects:
+  bucketstream-data:

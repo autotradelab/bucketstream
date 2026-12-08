@@ -1,0 +1,57 @@
+name: bucketstream-hetzner
+services:
+  bucketstream:
+    build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    # Publish both listeners on loopback. Keep the dashboard behind authenticated access.
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    environment:
+      BUCKETSTREAM_BIND: 0.0.0.0:8080
+      BUCKETSTREAM_DASHBOARD_BIND: 0.0.0.0:8081
+      # Use your access gateway for dashboard sign-in.
+      BUCKETSTREAM_REPORT_AUTH: "off"
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set your Hetzner access key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set your Hetzner secret key}
+      AWS_REGION: ${HETZNER_LOCATION:-fsn1}
+      AWS_DEFAULT_REGION: ${HETZNER_LOCATION:-fsn1}
+      BUCKETSTREAM_S3_ENDPOINT: https://${HETZNER_LOCATION:-fsn1}.your-objectstorage.com
+      BUCKETSTREAM_S3_URL_STYLE: vhost
+      # Use a dedicated archive prefix and keep the site manifest outside it.
+      BUCKETSTREAM_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/events/
+      BUCKETSTREAM_SITES_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/config/sites.json
+      # Checkpoints let a fresh container recover from S3. Keep them enabled for this volume-free setup.
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      # Time between scheduled archive flushes, in seconds.
+      BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
+      # Bootstrap sites only when the S3 site manifest is missing.
+      BUCKETSTREAM_AUTO_SETUP: "true"
+      BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
+      # Allow dashboard users to add sites and edit goals and funnels.
+      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
+      BUCKETSTREAM_TRUSTED_PROXIES:
+      BUCKETSTREAM_CLIENT_IP_HEADER: ${BUCKETSTREAM_CLIENT_IP_HEADER:-x-real-ip}
+      # Exclude client IPs or CIDRs from collection, or cache browser preflights for this many seconds.
+      BUCKETSTREAM_IGNORE_IPS:
+      BUCKETSTREAM_CORS_MAX_AGE:
+      # Prefer the local GeoIP database to proxy location headers.
+      BUCKETSTREAM_SKIP_LOCATION_HEADERS: ${BUCKETSTREAM_SKIP_LOCATION_HEADERS:-false}
+      # For a custom MMDB, mount the file read-only and set its path inside the container.
+      BUCKETSTREAM_GEO_DATABASE_PATH:
+      # Opt-in limit shared by each client IP across all tracked sites.
+      BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND: ${BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND:-0}
+      BUCKETSTREAM_INGEST_IP_BURST: ${BUCKETSTREAM_INGEST_IP_BURST:-200}
+      # Raw retention rolls up older events. History retention deletes raw events and summaries.
+      BUCKETSTREAM_RETENTION_DAYS: ${BUCKETSTREAM_RETENTION_DAYS:-0}
+      BUCKETSTREAM_HISTORY_RETENTION_DAYS: ${BUCKETSTREAM_HISTORY_RETENTION_DAYS:-0}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bucketstream", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 35s # Give SIGTERM time to flush pending events and publish the checkpoint.

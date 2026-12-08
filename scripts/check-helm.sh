@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+chart=charts/bucketstream
+values="$chart/values-production.example.yaml"
+helm lint "$chart" -f "$values" --strict
+default_render="$(helm template bucketstream "$chart" -f "$values")"
+test "$(grep -c '^kind: Ingress$' <<<"$default_render")" -eq 1
+grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"' <<<"$default_render"
+rendered="$(helm template bucketstream "$chart" -f "$values" --set dashboard.ingress.enabled=true)"
+for expected in 'kind: StatefulSet' 'replicas: 1' 'whenDeleted: Retain' 'BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"' 'targetPort: dashboard' 'targetPort: collector' 'checksum/config:'; do
+  grep -Fq "$expected" <<<"$rendered"
+done
+if grep -Eq 'BUCKETSTREAM_(TRUST_PROXY_HEADERS|TRUSTED_PROXIES):' <<<"$rendered"; then
+  echo 'proxy trust must be unset by default' >&2; exit 1
+fi
+trusted="$(helm template bucketstream "$chart" -f "$values" --set 'trustedProxies[0]=192.0.2.0/24' --set trustProxyHeaders=true)"
+grep -Fq 'BUCKETSTREAM_TRUSTED_PROXIES: "192.0.2.0/24"' <<<"$trusted"
+if grep -Fq 'BUCKETSTREAM_TRUST_PROXY_HEADERS:' <<<"$trusted"; then
+  echo 'explicit trusted proxies must suppress legacy trust' >&2; exit 1
+fi
+grep -Fq 'BUCKETSTREAM_CLIENT_IP_HEADER: "x-real-ip"' <<<"$rendered"
+grep -Fq 'automountServiceAccountToken: false' <<<"$rendered"
+grep -Fq 'readOnlyRootFilesystem: true' <<<"$rendered"
+grep -Fq 'mountPath: /tmp' <<<"$rendered"
+test "$(grep -c '^kind: Ingress$' <<<"$rendered")" -eq 2
+if grep -q 'storageClassName:' <<<"$rendered"; then
+  echo 'default storage class should be omitted' >&2; exit 1
+fi
+helm template bucketstream "$chart" -f "$values" \
+  --set persistence.storageClass=fast --set serviceAccount.create=false \
+  --set serviceAccount.name=workload-identity \
+  --set collector.ingress.enabled=false --set dashboard.ingress.enabled=false >/dev/null
+for override in 's3.urlStyle=invalid' 'image.tag=' 'image.digest=sha256:abc' 's3.endpoint=' 'terminationGracePeriodSeconds=25' 'dashboard.ingress.host=,dashboard.ingress.enabled=true'; do
+  if helm template bucketstream "$chart" -f "$values" --set "$override" >/dev/null 2>&1; then
+    echo "expected rejection: $override" >&2; exit 1
+  fi
+done
+digest="sha256:$(printf '%064d' 0)"
+digest_render="$(helm template bucketstream "$chart" -f "$values" \
+  --set image.tag= --set image.digest="$digest" \
+  --set serviceAccount.automountServiceAccountToken=true)"
+grep -Fq "image: \"ghcr.io/autotradelab/bucketstream@$digest\"" <<<"$digest_render"
+grep -Fq 'automountServiceAccountToken: true' <<<"$digest_render"
+ephemeral="$(helm template bucketstream "$chart" -f "$values" \
+  --set persistence.ephemeral=true --set persistence.size=10G)"
+grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"' <<<"$ephemeral"
+grep -Fq 'sizeLimit: "10G"' <<<"$ephemeral"
+if grep -q '^  volumeClaimTemplates:' <<<"$ephemeral"; then
+  echo 'ephemeral storage must not use a volume claim template' >&2; exit 1
+fi
+opt_out="$(helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=false)"
+grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "false"' <<<"$opt_out"
+if helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=false --set persistence.ephemeral=true >/dev/null 2>&1; then
+  echo 'ephemeral storage must require S3 checkpoints' >&2; exit 1
+fi
+echo 'Helm rendering and invalid configuration checks passed'
+
+vhost_render="$(helm template bucketstream "$chart" --namespace bucketstream -f "$values" --set s3.endpoint=https://storage.example.com --set s3.urlStyle=vhost --set s3.region=test-region --set trustProxyHeaders=true --set clientIpHeader=x-forwarded-for --set dashboard.ingress.enabled=true --set dashboard.access.enabled=true --set dashboard.access.issuer=https://auth.example.com --set dashboard.access.audience=example-audience)"
+grep -Fq 'BUCKETSTREAM_S3_URL_STYLE: "vhost"' <<<"$vhost_render"
+grep -Fq 'AWS_REGION: "test-region"' <<<"$vhost_render"
+
+ruby -ryaml -e '
+  docs = YAML.load_stream(STDIN.read)
+  config = docs.find { |d| d["kind"] == "ConfigMap" }
+  abort "signing region missing from ConfigMap data" unless config.fetch("data")["AWS_REGION"] == "test-region"
+  allowed = %w[name namespace labels annotations]
+  docs.each do |doc|
+    unexpected = doc.fetch("metadata").keys - allowed
+    abort "invalid metadata: #{unexpected}" unless unexpected.empty?
+  end
+' <<<"$vhost_render"
+
+grep -Fq 'bucketstream-bucketstream-bucketstream-access@kubernetescrd' <<<"$vhost_render"
+
+grep -Fq 'BUCKETSTREAM_TRUST_PROXY_HEADERS: "true"' <<<"$vhost_render"
+grep -Fq 'BUCKETSTREAM_CLIENT_IP_HEADER: "x-forwarded-for"' <<<"$vhost_render"
+
+# The collector enforces the limit in-process, using the documented extraEnv values.
+limited="$(helm template bucketstream "$chart" -f "$values" \
+  --set 'extraEnv[0].name=BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND' --set-string 'extraEnv[0].value=7' \
+  --set 'extraEnv[1].name=BUCKETSTREAM_INGEST_IP_BURST' --set-string 'extraEnv[1].value=13')"
+ruby -ryaml -e '
+  [nil, {"BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND"=>"7", "BUCKETSTREAM_INGEST_IP_BURST"=>"13"}].each_with_index do |expected, i|
+    docs = YAML.load_stream(File.read(ARGV[i])).compact
+    pod = docs.find { |d| d["kind"] == "StatefulSet" }.dig("spec", "template", "spec")
+    env = Array(pod.fetch("containers").first["env"]).select { |e| e["name"].start_with?("BUCKETSTREAM_INGEST_IP_") }
+    abort "wrong collector rate limit settings" unless env.to_h { |e| [e["name"], e["value"]] } == (expected || {})
+  end
+' <(echo "$default_render") <(echo "$limited")
+
+# Monitoring is opt-in; enabled resources must select only the private metrics port.
+if grep -Eq '^kind: (ServiceMonitor|GrafanaDashboard)$|name: metrics|bucketstream.json:' <<<"$rendered"; then
+  echo 'monitoring must be absent by default' >&2; exit 1
+fi
+for mode in configmap operator; do
+  monitoring="$(helm template bucketstream "$chart" -f "$values" --namespace analytics \
+    --set metrics.enabled=true --set metrics.port=9191 \
+    --set metrics.serviceMonitor.enabled=true --set metrics.serviceMonitor.namespace=monitoring \
+    --set metrics.serviceMonitor.labels.release=prometheus \
+    --set metrics.grafanaDashboard.enabled=true --set metrics.grafanaDashboard.mode="$mode" \
+    --set metrics.grafanaDashboard.namespace=monitoring \
+    --set metrics.grafanaDashboard.datasourceUid=custom-prometheus \
+    --set metrics.grafanaDashboard.uid=custom-dashboard)"
+  ruby -ryaml -rjson -e '
+    docs = YAML.load_stream(STDIN.read)
+    config = docs.find { |d| d.dig("data", "BUCKETSTREAM_METRICS_BIND") }
+    abort "wrong exporter bind" unless config.dig("data", "BUCKETSTREAM_METRICS_BIND") == "0.0.0.0:9191"
+    service = docs.find { |d| d["kind"] == "Service" && d.dig("metadata", "name").end_with?("-metrics") }
+    abort "metrics must use ClusterIP" unless service.dig("spec", "type") == "ClusterIP"
+    abort "wrong service port" unless service.dig("spec", "ports", 0) == {"name"=>"metrics", "port"=>9191, "targetPort"=>"metrics"}
+    monitor = docs.find { |d| d["kind"] == "ServiceMonitor" }
+    abort "wrong monitor namespace" unless monitor.dig("metadata", "namespace") == "monitoring"
+    abort "wrong monitor target namespace" unless monitor.dig("spec", "namespaceSelector", "matchNames") == ["analytics"]
+    monitor.dig("spec", "selector", "matchLabels").each do |k,v|
+      abort "monitor selector mismatch" unless service.dig("metadata", "labels", k) == v
+    end
+    abort "wrong scrape endpoint" unless monitor.dig("spec", "endpoints", 0, "port") == "metrics"
+    docs.select { |d| d["kind"] == "Ingress" }.each do |ingress|
+      abort "metrics exposed by ingress" if ingress.to_s.include?("-metrics")
+    end
+    cm = docs.find { |d| d.dig("data", "bucketstream.json") }
+    cr = docs.find { |d| d["kind"] == "GrafanaDashboard" }
+    dashboard = JSON.parse(ARGV[0] == "operator" ? cr.dig("spec", "json") : cm.dig("data", "bucketstream.json"))
+    abort "wrong UID" unless dashboard["uid"] == "custom-dashboard"
+    variables = dashboard.dig("templating", "list").to_h { |v| [v["name"], v] }
+    abort "wrong datasource" unless variables.dig("datasource", "current", "value") == "custom-prometheus"
+    abort "wrong dashboard namespace" unless variables.dig("namespace", "current", "value") == "analytics"
+    abort "wrong dashboard Service" unless variables.dig("service", "current", "value") == service.dig("metadata", "name")
+    abort "unreplaced dashboard token" if dashboard.to_s.include?("__BUCKETSTREAM_")
+    abort "missing dashboard coverage" unless dashboard["panels"].count { |p| p["type"] == "timeseries" || p["type"] == "stat" } >= 24
+    cr = docs.find { |d| d["kind"] == "GrafanaDashboard" }
+    if ARGV[0] == "operator"
+      abort "missing GrafanaDashboard" unless cr
+      abort "sidecar must not also import operator dashboard" if cm
+      abort "wrong Grafana selector" unless cr.dig("spec", "instanceSelector", "matchLabels", "dashboards") == "grafana"
+    else
+      abort "unexpected GrafanaDashboard" if cr
+      abort "missing sidecar label" unless cm.dig("metadata", "labels", "grafana_dashboard") == "1"
+    end
+  ' "$mode" <<<"$monitoring"
+done
+for override in 'metrics.serviceMonitor.enabled=true' 'metrics.grafanaDashboard.enabled=true' \
+  'metrics.enabled=true,metrics.port=8080' 'metrics.enabled=true,metrics.port=8081' \
+  'metrics.enabled=true,metrics.port=1023' 'metrics.enabled=true,metrics.port=65536' \
+  'metrics.enabled=true,metrics.port=9090.5' \
+  'metrics.enabled=true,metrics.grafanaDashboard.enabled=true,metrics.grafanaDashboard.mode=invalid'; do
+  if helm template bucketstream "$chart" -f "$values" --set "$override" >/dev/null 2>&1; then
+    echo "expected monitoring rejection: $override" >&2; exit 1
+  fi
+done
+helm template bucketstream "$chart" -f "$values" --set metrics.enabled=true >/dev/null
+printf '%s\n' 'Monitoring defaults, ConfigMap/operator dashboards, selectors, and invalid configurations passed'

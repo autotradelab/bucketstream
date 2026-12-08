@@ -1,0 +1,93 @@
+services:
+  rustfs:
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:latest@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+    environment:
+      RUSTFS_ACCESS_KEY: ${AWS_ACCESS_KEY_ID:-bucketstream-local}
+      RUSTFS_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY:-bucketstream-local-secret}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:${RUSTFS_PORT:-19000}:9000"
+    volumes:
+      - objects:/data
+
+  bucket-init:
+    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - rustfs
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-bucketstream-local}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-bucketstream-local-secret}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
+          --max-time 3 http://rustfs:9000/health >/dev/null
+        s3() {
+          curl --silent --show-error --max-time 10 --retry 12 --retry-delay 1 \
+            --aws-sigv4 aws:amz:us-east-1:s3 \
+            --user "$$AWS_ACCESS_KEY_ID:$$AWS_SECRET_ACCESS_KEY" "$$@" http://rustfs:9000/bucketstream-poc
+        }
+        code="$$(s3 --head --output /dev/null --write-out '%{http_code}')"
+        case "$$code" in
+          200) ;;
+          404) s3 --fail-with-body --request PUT ;;
+          *) echo "Bucket check returned HTTP $$code" >&2; exit 1 ;;
+        esac
+
+  bucketstream:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    depends_on:
+      bucket-init:
+        condition: service_completed_successfully
+      rustfs:
+        condition: service_started
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-bucketstream-local}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-bucketstream-local-secret}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      BUCKETSTREAM_S3_ENDPOINT: http://rustfs:9000
+      BUCKETSTREAM_S3_URI: s3://bucketstream-poc/events/
+      BUCKETSTREAM_SITES_S3_URI: s3://bucketstream-poc/config/sites.json
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      BUCKETSTREAM_AUTO_SETUP: "true"
+      BUCKETSTREAM_BOOTSTRAP_SITES_FILE: /etc/bucketstream/sites.json
+      BUCKETSTREAM_REPORT_AUTH: "off"
+      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      BUCKETSTREAM_BIND: 0.0.0.0:8080
+      BUCKETSTREAM_DASHBOARD_BIND: 0.0.0.0:8081
+      BUCKETSTREAM_PUBLIC_COLLECTOR_URL: ${BUCKETSTREAM_PUBLIC_COLLECTOR_URL:-}
+      BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
+      BUCKETSTREAM_RETENTION_DAYS: ${BUCKETSTREAM_RETENTION_DAYS:-0}
+      BUCKETSTREAM_HISTORY_RETENTION_DAYS: ${BUCKETSTREAM_HISTORY_RETENTION_DAYS:-0}
+      BUCKETSTREAM_SHUTDOWN_SECONDS: ${BUCKETSTREAM_SHUTDOWN_SECONDS:-20}
+    configs:
+      - source: bootstrap_sites
+        target: /etc/bucketstream/sites.json
+    ports:
+      - "127.0.0.1:${BUCKETSTREAM_COLLECTOR_PORT:-8080}:8080"
+      - "127.0.0.1:${BUCKETSTREAM_DASHBOARD_PORT:-8081}:8081"
+    volumes:
+      - bucketstream-data:/var/lib/bucketstream
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bucketstream", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    stop_grace_period: ${BUCKETSTREAM_STOP_GRACE_PERIOD:-35s}
+
+configs:
+  bootstrap_sites:
+    file: ${BUCKETSTREAM_BOOTSTRAP_FILE:-./sites.example.json}
+
+volumes:
+  objects:
+  bucketstream-data:

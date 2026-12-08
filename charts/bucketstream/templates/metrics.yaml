@@ -1,0 +1,59 @@
+{{- if and (not .Values.metrics.enabled) (or .Values.metrics.serviceMonitor.enabled .Values.metrics.grafanaDashboard.enabled) }}
+{{- fail "metrics.enabled must be true to enable ServiceMonitor or Grafana dashboard" }}
+{{- end }}
+{{- if .Values.metrics.enabled }}
+{{- $port := int .Values.metrics.port }}
+{{- if or (not (regexMatch "^[0-9]+$" (toString .Values.metrics.port))) (lt $port 1024) (gt $port 65535) (has $port (list 8080 8081)) }}
+{{- fail "metrics.port must be 1024..65535 and different from 8080/8081" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "bucketstream.name" . }}-metrics
+  labels:
+    {{- include "bucketstream.selector" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+  {{- with .Values.metrics.service.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "bucketstream.selector" . | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ $port }}
+      targetPort: metrics
+{{- if .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "bucketstream.name" . }}
+  namespace: {{ default .Release.Namespace .Values.metrics.serviceMonitor.namespace | quote }}
+  {{- with .Values.metrics.serviceMonitor.labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.metrics.serviceMonitor.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  namespaceSelector:
+    matchNames: [{{ .Release.Namespace | quote }}]
+  selector:
+    matchLabels:
+      {{- include "bucketstream.selector" . | nindent 6 }}
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      {{- with .Values.metrics.serviceMonitor.relabelings }}
+      relabelings: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.metrics.serviceMonitor.metricRelabelings }}
+      metricRelabelings: {{ toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

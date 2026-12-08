@@ -1,0 +1,115 @@
+{
+  "implementation": "f2bd953",
+  "baseline": "776bc44",
+  "fixture": {
+    "raw_source_bytes": 11093645698,
+    "counts": {
+      "events": 6708228,
+      "pageviews": 5260583
+    }
+  },
+  "duckdb_memory_mib": 768,
+  "duckdb_spill_limit_gib": 4,
+  "test_disk_bytes": 10000000000,
+  "backfill": {
+    "rows": 216,
+    "bytes": 2318,
+    "files": 1,
+    "events": 6708228,
+    "pageviews": 5260583,
+    "watermark": 6708228
+  },
+  "full_range": {
+    "matched_payloads": {
+      "headline": true,
+      "browser": true,
+      "combined": true,
+      "ranked_pages": 153,
+      "pageviews": 5260583
+    },
+    "final_archive_sequence_range": [
+      5508225,
+      6708228
+    ],
+    "combined_before": {
+      "api_ms": 67701.053,
+      "s3_busy_ms": 56116.134,
+      "gets": 13094,
+      "get_response_bytes": 290995917
+    },
+    "combined_after": {
+      "api_ms": 16271.186,
+      "sql_wall_ms": 16126.132,
+      "s3_busy_ms": 13372.9,
+      "sql_without_http_ms": 2753.232,
+      "gets": 2560,
+      "heads": 0,
+      "get_response_bytes": 128017915,
+      "longest_request_ms": 3182.774,
+      "s3_status": {
+        "PartialContent_206": 2560
+      },
+      "by_table": {
+        "other": {
+          "gets": 104,
+          "heads": 0,
+          "get_bytes": 71357992,
+          "longest_ms": 1546.443
+        },
+        "events": {
+          "gets": 2456,
+          "heads": 0,
+          "get_bytes": 56659923,
+          "longest_ms": 3182.774
+        }
+      },
+      "sql_cpu_ms": 10440,
+      "stages_ms": {
+        "page_prefixes": 11207.181,
+        "breakdown": 1365.914,
+        "funnels": 3421.146
+      },
+      "boot_seconds": 4.39
+    }
+  },
+  "telemetry_window": {
+    "counts": {
+      "events": 1200000,
+      "pageviews": 1129412
+    },
+    "paired_trials": 2,
+    "matched_payloads": true,
+    "api_medians_ms": {
+      "headline": {
+        "baseline": {
+          "cold": 1672.856,
+          "warm": 537.684
+        },
+        "typed": {
+          "cold": 2132.515,
+          "warm": 680.24
+        }
+      },
+      "browser": {
+        "baseline": {
+          "cold": 1230.588,
+          "warm": 259.272
+        },
+        "typed": {
+          "cold": 1631.777,
+          "warm": 190.421
+        }
+      },
+      "combined": {
+        "baseline": {
+          "cold": 2472.693,
+          "warm": 1209.316
+        },
+        "typed": {
+          "cold": 2382.706,
+          "warm": 1161.535
+        }
+      }
+    }
+  }
+}

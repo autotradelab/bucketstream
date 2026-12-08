@@ -1,0 +1,234 @@
+import * as z from "zod/mini"
+import {
+  type BreakdownSelection,
+  breakdownSchema,
+  type FunnelStep,
+  type Range,
+  realtimeSchema,
+  siteSchema,
+  sitesSchema,
+  statsSchema,
+} from "./reporting.ts"
+
+export type {
+  BreakdownRow,
+  Breakdowns,
+  Funnel,
+  FunnelStep,
+  HostCounts,
+  Range,
+  Site,
+  Stats,
+} from "./reporting.ts"
+
+const adminSitesPath = "/api/admin/sites"
+export const statsKey = (site: string | undefined, range: Range, host?: string) =>
+  ["bucketstream", "stats", site, range.from, range.to, range.interval, host] as const
+
+export async function readSites(signal?: AbortSignal) {
+  const { data } = await read("/api/v1/sites", sitesSchema, undefined, signal)
+  return data
+}
+
+export async function readPublicCollectorUrl(signal?: AbortSignal) {
+  const { data } = await read(
+    "/api/v1/tracking-setup",
+    z.object({ collector_url: z.nullable(z.string()) }),
+    undefined,
+    signal,
+  )
+  return data.collector_url
+}
+
+export async function canCreateSites(signal?: AbortSignal) {
+  const response = await fetch(adminSitesPath, { cache: "no-store", redirect: "error", signal })
+  if (response.status === 204) return true
+  if (response.status === 404) return false
+  if (response.status === 401 || response.status === 403)
+    throw new Error(
+      "Dashboard access was denied. Sign in with an account allowed to administer sites.",
+    )
+  throw new Error(
+    "Could not check site administration. Check that the dashboard API is reachable, then try again.",
+  )
+}
+
+export async function createSite(host: string) {
+  const response = await fetch(adminSitesPath, {
+    method: "POST",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "Content-Type": "application/json", "X-Bucketstream-Admin": "1" },
+    body: JSON.stringify({ host }),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined)
+    throw new Error(
+      typeof body?.error === "string" ? body.error : "Bucketstream could not add this site.",
+    )
+  }
+  return siteSchema.parse(await response.json())
+}
+
+export async function setEventGoal(site: string, name: string, enabled: boolean) {
+  return updateSetting(site, "goals", { name, enabled })
+}
+
+export function setFunnel(
+  site: string,
+  name: string,
+  steps: FunnelStep[] | null,
+  previous: FunnelStep[] | null,
+) {
+  return updateSetting(site, "funnels", { name, steps, previous })
+}
+
+async function updateSetting(site: string, section: "goals" | "funnels", change: object) {
+  const response = await fetch(`${adminSitesPath}/${encodeURIComponent(site)}/${section}`, {
+    method: "PUT",
+    redirect: "error",
+    headers: { "Content-Type": "application/json", "X-Bucketstream-Admin": "1" },
+    body: JSON.stringify(change),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined)
+    throw new Error(body?.error || "Could not save these site settings.")
+  }
+}
+
+export async function readRealtime(site: string, host?: string, signal?: AbortSignal) {
+  const query = host ? new URLSearchParams({ host }) : undefined
+  const { data } = await read(sitePath(site, "realtime"), realtimeSchema, query, signal)
+  return data
+}
+
+export function readStats(
+  site: string,
+  range: Range,
+  host?: string,
+  refresh = false,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams(range)
+  if (host) query.set("host", host)
+  if (refresh) query.set("refresh", "true")
+  return queueReport(() => read(sitePath(site, "stats"), statsSchema, query, signal), signal)
+}
+
+export async function readBreakdowns(
+  site: string,
+  range: Range,
+  host?: string,
+  signal?: AbortSignal,
+  includeFunnels = true,
+  refresh = false,
+  selection?: BreakdownSelection,
+) {
+  const query = new URLSearchParams(range)
+  if (refresh) query.set("refresh", "true")
+  if (selection) {
+    query.set("section", selection.section)
+    query.set("measure", selection.measure)
+  }
+  query.set("include_funnels", String(includeFunnels))
+  if (host) query.set("host", host)
+  return queueReport(
+    () => read(sitePath(site, "breakdowns"), breakdownSchema, query, signal),
+    signal,
+  )
+}
+
+export function staleReportInterval({ state }: { state: { data?: { stale: boolean } } }) {
+  return state.data?.stale ? 5_000 : false
+}
+
+// The server shares two historical query slots between stats and breakdowns.
+const activeReports = new Set<Promise<void>>()
+
+async function queueReport<T>(load: () => Promise<T>, signal?: AbortSignal) {
+  while (activeReports.size >= 2) {
+    signal?.throwIfAborted()
+    await Promise.race(activeReports)
+  }
+  signal?.throwIfAborted()
+  const report = load()
+  const done = report.then(
+    () => {
+      activeReports.delete(done)
+    },
+    () => {
+      activeReports.delete(done)
+    },
+  )
+  activeReports.add(done)
+  return report
+}
+
+function sitePath(site: string, route: "stats" | "realtime" | "breakdowns") {
+  return `/api/v1/sites/${encodeURIComponent(site)}/${route}`
+}
+
+async function read<T>(
+  path: string,
+  schema: z.ZodMiniType<T>,
+  query?: URLSearchParams,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(query ? `${path}?${query}` : path, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  })
+  switch (response.status) {
+    case 400: {
+      const body = await response.json().catch(() => undefined)
+      throw new Error(
+        typeof body?.error === "string"
+          ? body.error
+          : path === "/api/v1/sites"
+            ? "Bucketstream could not load sites."
+            : query?.has("from")
+              ? "Bucketstream could not load this range."
+              : "Bucketstream could not load the requested data.",
+      )
+    }
+    case 401:
+    case 403:
+      throw new Error("Dashboard access was denied.")
+    case 404:
+      throw new Error("Bucketstream could not find this resource.")
+    case 429:
+      throw new Error("Report refresh is temporarily limited. Try again in 30 seconds.")
+    case 503: {
+      const body = await response.json().catch(() => undefined)
+      if (body?.error === "historical query capacity reached") {
+        const delay = response.headers.get("Retry-After")
+        const seconds = delay && /^\d{1,6}$/.test(delay) ? Number(delay) : 0
+        const retry = seconds
+          ? `Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`
+          : "Try again shortly."
+        throw new Error(`The report server is busy processing other reports. ${retry}`)
+      }
+      if (body?.error === "historical stats are temporarily unavailable")
+        throw new Error("Traffic totals could not be calculated. Try again shortly.")
+      if (body?.error === "historical breakdowns are temporarily unavailable")
+        throw new Error("Traffic breakdowns could not be calculated. Try again shortly.")
+      throw new Error("Bucketstream is temporarily unavailable. Try again shortly.")
+    }
+  }
+  if (!response.ok) throw new Error("Bucketstream could not load the requested data.")
+  const data = schema.safeParse(await response.json())
+  if (!data.success) throw new Error("Bucketstream returned an unexpected response.")
+  return {
+    data: data.data,
+    stale: response.headers.get("X-Bucketstream-Report-Cache") === "STALE",
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof TypeError)
+    return "Could not reach Bucketstream. Check that the API is running."
+  if (error instanceof SyntaxError)
+    return "The dashboard received a response that wasn't valid JSON."
+  return error instanceof Error ? error.message : "Bucketstream could not complete the request."
+}

@@ -1,0 +1,557 @@
+{
+  "implementation": "7cb6302",
+  "baseline": "f626b89",
+  "fixture": {
+    "raw_source_bytes": 11093645698,
+    "counts": {
+      "events": 6708228,
+      "pageviews": 5260583
+    }
+  },
+  "range": {
+    "start": "2026-11-27T00:00:00+00:00",
+    "end": "2026-12-07T00:00:00+00:00"
+  },
+  "test_disk_bytes": 10000000000,
+  "catalog_seed_bytes": 12857344,
+  "duckdb_memory_mib": 768,
+  "duckdb_spill_limit_gib": 4,
+  "flush_seconds": 30,
+  "release_tests_passed": 64,
+  "dashboards": {
+    "ranked_pages": 153,
+    "referrer_coverage": {
+      "recorded_pageviews": 1129415,
+      "total_pageviews": 5260583
+    },
+    "funnel_reached": [
+      [
+        1880,
+        235
+      ]
+    ],
+    "response_checks": {
+      "headline": {
+        "cold": {
+          "matching_payloads": 3,
+          "response_sha256": "c661b5481c6decdd34522e921c628200c80d7730852249a3b9415cd9ed955cac"
+        }
+      },
+      "browser": {
+        "cold": {
+          "matching_payloads": 3,
+          "response_sha256": "abf47fa2aeb630f851c710341658e9c597f4109739f3d15d0e56b3d92a300365"
+        }
+      },
+      "combined": {
+        "cold": {
+          "matching_payloads": 5,
+          "response_sha256": "696706e2f251f69a92c7a43457d3097881fafd3a80c009e63f9109c4059c2f8c"
+        },
+        "warm": {
+          "matching_payloads": 2,
+          "response_sha256": "696706e2f251f69a92c7a43457d3097881fafd3a80c009e63f9109c4059c2f8c"
+        }
+      },
+      "pages": {
+        "cold": {
+          "matching_payloads": 2,
+          "response_sha256": "d461a53d735096ec69da3abbb91dc34081f929ce300c7d3c45f94f6b27c66944"
+        },
+        "warm": {
+          "matching_payloads": 2,
+          "response_sha256": "d461a53d735096ec69da3abbb91dc34081f929ce300c7d3c45f94f6b27c66944"
+        }
+      }
+    }
+  },
+  "first_cold_pair": {
+    "headline": {
+      "before": {
+        "cold": [
+          {
+            "api_ms": 17786.499,
+            "sql_wall_ms": 17553.35,
+            "s3_busy_ms": 17102.305,
+            "sql_without_http_ms": 451.045,
+            "gets": 3519,
+            "heads": 0,
+            "get_response_bytes": 59516222,
+            "longest_request_ms": 5314.745,
+            "s3_status": {
+              "PartialContent_206": 3504,
+              "none": 15
+            },
+            "by_table": {
+              "daily_counts": {
+                "gets": 1,
+                "heads": 0,
+                "get_bytes": 9811,
+                "longest_ms": 122.025
+              },
+              "events": {
+                "gets": 3494,
+                "heads": 0,
+                "get_bytes": 53357815,
+                "longest_ms": 5314.745
+              },
+              "session_metrics": {
+                "gets": 24,
+                "heads": 0,
+                "get_bytes": 6148596,
+                "longest_ms": 297.094
+              }
+            },
+            "sql_cpu_ms": 5990,
+            "stages_ms": {
+              "counts": 155.180375,
+              "visitor_and_session": 17262.112423,
+              "aggregate": 129.149125
+            },
+            "boot_seconds": 4.4
+          }
+        ]
+      },
+      "after": {
+        "cold": [
+          {
+            "api_ms": 11340.809,
+            "sql_wall_ms": 11193.512,
+            "s3_busy_ms": 10773.945,
+            "sql_without_http_ms": 419.567,
+            "gets": 3504,
+            "heads": 0,
+            "get_response_bytes": 59516222,
+            "longest_request_ms": 1286.302,
+            "s3_status": {
+              "PartialContent_206": 3504
+            },
+            "by_table": {
+              "daily_counts": {
+                "gets": 1,
+                "heads": 0,
+                "get_bytes": 9811,
+                "longest_ms": 103.773
+              },
+              "events": {
+                "gets": 3479,
+                "heads": 0,
+                "get_bytes": 53357815,
+                "longest_ms": 1286.302
+              },
+              "session_metrics": {
+                "gets": 24,
+                "heads": 0,
+                "get_bytes": 6148596,
+                "longest_ms": 282.168
+              }
+            },
+            "sql_cpu_ms": 5630,
+            "stages_ms": {
+              "counts": 126.790125,
+              "visitor_and_session": 10918.193088,
+              "aggregate": 141.779333
+            },
+            "boot_seconds": 5.5
+          }
+        ]
+      }
+    },
+    "browser": {
+      "before": {
+        "cold": [
+          {
+            "api_ms": 7857.927,
+            "sql_wall_ms": 7715.938,
+            "s3_busy_ms": 7037.702,
+            "sql_without_http_ms": 678.236,
+            "gets": 2595,
+            "heads": 0,
+            "get_response_bytes": 29896055,
+            "longest_request_ms": 597.695,
+            "s3_status": {
+              "PartialContent_206": 2595
+            },
+            "by_table": {
+              "events": {
+                "gets": 2595,
+                "heads": 0,
+                "get_bytes": 29896055,
+                "longest_ms": 597.695
+              }
+            },
+            "sql_cpu_ms": 5650,
+            "stages_ms": {
+              "page_prefixes": 0.0,
+              "breakdown": 627.876,
+              "funnels": 0.001
+            },
+            "boot_seconds": 4.39
+          }
+        ]
+      },
+      "after": {
+        "cold": [
+          {
+            "api_ms": 7577.185,
+            "sql_wall_ms": 7446.096,
+            "s3_busy_ms": 6956.239,
+            "sql_without_http_ms": 489.857,
+            "gets": 2595,
+            "heads": 0,
+            "get_response_bytes": 29896055,
+            "longest_request_ms": 598.489,
+            "s3_status": {
+              "PartialContent_206": 2595
+            },
+            "by_table": {
+              "events": {
+                "gets": 2595,
+                "heads": 0,
+                "get_bytes": 29896055,
+                "longest_ms": 598.489
+              }
+            },
+            "sql_cpu_ms": 4950,
+            "stages_ms": {
+              "page_prefixes": 0.0,
+              "breakdown": 440.855,
+              "funnels": 0.001
+            },
+            "boot_seconds": 4.42
+          }
+        ]
+      }
+    },
+    "combined": {
+      "before": {
+        "cold": [
+          {
+            "api_ms": 10321.665,
+            "sql_wall_ms": 10200.391,
+            "s3_busy_ms": 7383.714,
+            "sql_without_http_ms": 2816.677,
+            "gets": 2456,
+            "heads": 0,
+            "get_response_bytes": 54548935,
+            "longest_request_ms": 485.184,
+            "s3_status": {
+              "PartialContent_206": 2456
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 145.575
+              },
+              "events": {
+                "gets": 2454,
+                "heads": 0,
+                "get_bytes": 54527136,
+                "longest_ms": 485.184
+              }
+            },
+            "sql_cpu_ms": 8060,
+            "stages_ms": {
+              "prefix_ranking": 88.52,
+              "page_prefixes": 7251.011,
+              "breakdown": 2044.037,
+              "funnels": 742.387
+            },
+            "boot_seconds": 4.33
+          }
+        ]
+      },
+      "after": {
+        "cold": [
+          {
+            "api_ms": 1985.643,
+            "sql_wall_ms": 1926.581,
+            "s3_busy_ms": 724.18,
+            "sql_without_http_ms": 1202.401,
+            "gets": 29,
+            "heads": 0,
+            "get_response_bytes": 25626967,
+            "longest_request_ms": 576.049,
+            "s3_status": {
+              "PartialContent_206": 29
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 97.082
+              },
+              "events": {
+                "gets": 27,
+                "heads": 0,
+                "get_bytes": 25605168,
+                "longest_ms": 576.049
+              }
+            },
+            "sql_cpu_ms": 2640,
+            "stages_ms": {
+              "prefix_ranking": 64.039,
+              "page_prefixes": 67.443,
+              "breakdown": 1537.556,
+              "funnels": 207.73
+            },
+            "boot_seconds": 4.36
+          }
+        ]
+      }
+    }
+  },
+  "repeat_cold_and_warm_pair": {
+    "combined": {
+      "before": {
+        "cold": [
+          {
+            "api_ms": 8939.376,
+            "sql_wall_ms": 8815.614,
+            "s3_busy_ms": 6796.26,
+            "sql_without_http_ms": 2019.354,
+            "gets": 2429,
+            "heads": 0,
+            "get_response_bytes": 28943767,
+            "longest_request_ms": 312.217,
+            "s3_status": {
+              "PartialContent_206": 2429
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 152.845
+              },
+              "events": {
+                "gets": 2427,
+                "heads": 0,
+                "get_bytes": 28921968,
+                "longest_ms": 312.217
+              }
+            },
+            "sql_cpu_ms": 7430,
+            "stages_ms": {
+              "prefix_ranking": 88.69,
+              "page_prefixes": 7208.65,
+              "breakdown": 1155.35,
+              "funnels": 278.17
+            },
+            "boot_seconds": 4.45
+          }
+        ],
+        "warm": [
+          {
+            "api_ms": 1950.163,
+            "sql_wall_ms": 1934.915,
+            "s3_busy_ms": 0.0,
+            "sql_without_http_ms": 1934.915,
+            "gets": 0,
+            "heads": 0,
+            "get_response_bytes": 0,
+            "longest_request_ms": 0.0,
+            "s3_status": {},
+            "by_table": {},
+            "sql_cpu_ms": 3860,
+            "stages_ms": {
+              "prefix_ranking": 17.689,
+              "page_prefixes": 654.325,
+              "breakdown": 1010.394,
+              "funnels": 259.683
+            },
+            "boot_seconds": 4.45
+          }
+        ]
+      },
+      "after": {
+        "cold": [
+          {
+            "api_ms": 2364.456,
+            "sql_wall_ms": 2315.603,
+            "s3_busy_ms": 855.145,
+            "sql_without_http_ms": 1460.458,
+            "gets": 29,
+            "heads": 0,
+            "get_response_bytes": 25626967,
+            "longest_request_ms": 656.061,
+            "s3_status": {
+              "PartialContent_206": 29
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 151.411
+              },
+              "events": {
+                "gets": 27,
+                "heads": 0,
+                "get_bytes": 25605168,
+                "longest_ms": 656.061
+              }
+            },
+            "sql_cpu_ms": 3160,
+            "stages_ms": {
+              "prefix_ranking": 65.988,
+              "page_prefixes": 70.037,
+              "breakdown": 1858.568,
+              "funnels": 212.117
+            },
+            "boot_seconds": 7.34
+          }
+        ],
+        "warm": [
+          {
+            "api_ms": 1264.092,
+            "sql_wall_ms": 1247.899,
+            "s3_busy_ms": 0.0,
+            "sql_without_http_ms": 1247.899,
+            "gets": 0,
+            "heads": 0,
+            "get_response_bytes": 0,
+            "longest_request_ms": 0.0,
+            "s3_status": {},
+            "by_table": {},
+            "sql_cpu_ms": 2270,
+            "stages_ms": {
+              "prefix_ranking": 11.474,
+              "page_prefixes": 14.614,
+              "breakdown": 997.663,
+              "funnels": 222.812
+            },
+            "boot_seconds": 7.34
+          }
+        ]
+      }
+    },
+    "pages": {
+      "before": {
+        "cold": [
+          {
+            "api_ms": 9299.268,
+            "sql_wall_ms": 9157.756,
+            "s3_busy_ms": 8313.425,
+            "sql_without_http_ms": 844.331,
+            "gets": 2429,
+            "heads": 0,
+            "get_response_bytes": 28943767,
+            "longest_request_ms": 915.117,
+            "s3_status": {
+              "PartialContent_206": 2429
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 102.784
+              },
+              "events": {
+                "gets": 2427,
+                "heads": 0,
+                "get_bytes": 28921968,
+                "longest_ms": 915.117
+              }
+            },
+            "sql_cpu_ms": 4580,
+            "stages_ms": {
+              "prefix_ranking": 66.862,
+              "page_prefixes": 8808.369,
+              "breakdown": 222.649,
+              "funnels": 0.006
+            },
+            "boot_seconds": 5.68
+          }
+        ],
+        "warm": [
+          {
+            "api_ms": 1051.872,
+            "sql_wall_ms": 1037.078,
+            "s3_busy_ms": 0.0,
+            "sql_without_http_ms": 1037.078,
+            "gets": 0,
+            "heads": 0,
+            "get_response_bytes": 0,
+            "longest_request_ms": 0.0,
+            "s3_status": {},
+            "by_table": {},
+            "sql_cpu_ms": 2220,
+            "stages_ms": {
+              "prefix_ranking": 16.845,
+              "page_prefixes": 761.863,
+              "breakdown": 262.613,
+              "funnels": 0.004
+            },
+            "boot_seconds": 5.68
+          }
+        ]
+      },
+      "after": {
+        "cold": [
+          {
+            "api_ms": 964.328,
+            "sql_wall_ms": 909.385,
+            "s3_busy_ms": 774.302,
+            "sql_without_http_ms": 135.083,
+            "gets": 29,
+            "heads": 0,
+            "get_response_bytes": 25626967,
+            "longest_request_ms": 571.787,
+            "s3_status": {
+              "PartialContent_206": 29
+            },
+            "by_table": {
+              "other": {
+                "gets": 2,
+                "heads": 0,
+                "get_bytes": 21799,
+                "longest_ms": 146.522
+              },
+              "events": {
+                "gets": 27,
+                "heads": 0,
+                "get_bytes": 25605168,
+                "longest_ms": 571.787
+              }
+            },
+            "sql_cpu_ms": 710,
+            "stages_ms": {
+              "prefix_ranking": 69.046,
+              "page_prefixes": 71.847,
+              "breakdown": 676.649,
+              "funnels": 0.007
+            },
+            "boot_seconds": 4.36
+          }
+        ],
+        "warm": [
+          {
+            "api_ms": 140.253,
+            "sql_wall_ms": 125.918,
+            "s3_busy_ms": 0.0,
+            "sql_without_http_ms": 125.918,
+            "gets": 0,
+            "heads": 0,
+            "get_response_bytes": 0,
+            "longest_request_ms": 0.0,
+            "s3_status": {},
+            "by_table": {},
+            "sql_cpu_ms": 220,
+            "stages_ms": {
+              "prefix_ranking": 10.79,
+              "page_prefixes": 13.886,
+              "breakdown": 102.629,
+              "funnels": 0.0
+            },
+            "boot_seconds": 4.36
+          }
+        ]
+      }
+    }
+  }
+}

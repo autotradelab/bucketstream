@@ -1,0 +1,30 @@
+image:
+  repository: ghcr.io/autotradelab/bucketstream
+  tag: "REPLACE_WITH_PUBLISHED_COMMIT_SHA"
+s3:
+  endpoint: https://s3.eu-central-1.amazonaws.com
+  region: eu-central-1
+  archiveUri: s3://REPLACE_WITH_PRIVATE_BUCKET/events/
+  sitesUri: s3://REPLACE_WITH_PRIVATE_BUCKET/config/sites.json
+  existingSecret: bucketstream-s3
+sites:
+  - example.com
+  - app.example.com
+collector:
+  ingress:
+    enabled: true
+    className: nginx # Replace with your cluster's class
+    host: collect.example.com
+    tls:
+      - secretName: bucketstream-collector-tls
+        hosts: [collect.example.com]
+dashboard:
+  ingress:
+    enabled: false # Enable after configuring dashboard authentication and restricting direct access.
+    className: nginx
+    host: analytics.example.com
+    # Add your ingress authentication annotations or protect this hostname
+    # with your existing access gateway before enabling.
+    tls:
+      - secretName: bucketstream-dashboard-tls
+        hosts: [analytics.example.com]

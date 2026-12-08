@@ -1,0 +1,40 @@
+{{- if not (has .Values.s3.urlStyle (list "path" "vhost")) }}
+{{- fail "s3.urlStyle must be path or vhost" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "bucketstream.name" . }}
+data:
+  AWS_REGION: {{ .Values.s3.region | quote }}
+  AWS_DEFAULT_REGION: {{ .Values.s3.region | quote }}
+  {{- if .Values.trustedProxies }}
+  BUCKETSTREAM_TRUSTED_PROXIES: {{ join "," .Values.trustedProxies | quote }}
+  {{- else if .Values.trustProxyHeaders }}
+  BUCKETSTREAM_TRUST_PROXY_HEADERS: "true"
+  {{- end }}
+  BUCKETSTREAM_CLIENT_IP_HEADER: {{ .Values.clientIpHeader | quote }}
+  BUCKETSTREAM_BIND: "0.0.0.0:8080"
+  BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"
+  {{- with .Values.collector.publicUrl }}
+  BUCKETSTREAM_PUBLIC_COLLECTOR_URL: {{ . | quote }}
+  {{- end }}
+  BUCKETSTREAM_METRICS_ENABLED: {{ .Values.metrics.enabled | quote }}
+  {{- if .Values.metrics.enabled }}
+  BUCKETSTREAM_METRICS_BIND: {{ printf "0.0.0.0:%d" (int .Values.metrics.port) | quote }}
+  {{- end }}
+  BUCKETSTREAM_DATA_DIR: /var/lib/bucketstream
+  BUCKETSTREAM_REPORT_AUTH: "off"
+  BUCKETSTREAM_S3_ENDPOINT: {{ required "s3.endpoint is required" .Values.s3.endpoint | quote }}
+  BUCKETSTREAM_S3_URL_STYLE: {{ .Values.s3.urlStyle | quote }}
+  BUCKETSTREAM_S3_URI: {{ required "s3.archiveUri is required" .Values.s3.archiveUri | quote }}
+  BUCKETSTREAM_SITES_S3_URI: {{ required "s3.sitesUri is required" .Values.s3.sitesUri | quote }}
+  BUCKETSTREAM_AUTO_SETUP: {{ .Values.autoSetup | quote }}
+  BUCKETSTREAM_BOOTSTRAP_SITES_JSON: {{ .Values.sites | toJson | quote }}
+  BUCKETSTREAM_SITE_ADMIN: {{ .Values.siteAdmin | quote }}
+  BUCKETSTREAM_FLUSH_SECONDS: {{ .Values.flushSeconds | quote }}
+  BUCKETSTREAM_COMPACT_SECONDS: {{ .Values.compactionSeconds | quote }}
+  BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: {{ .Values.ducklakeCheckpoints | quote }}
+  BUCKETSTREAM_RETENTION_DAYS: {{ .Values.retentionDays | quote }}
+  BUCKETSTREAM_HISTORY_RETENTION_DAYS: {{ .Values.historyRetentionDays | quote }}
+  BUCKETSTREAM_SHUTDOWN_SECONDS: {{ .Values.shutdownSeconds | quote }}

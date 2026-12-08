@@ -1,0 +1,17 @@
+{{- if .Values.dashboard.access.enabled }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "bucketstream.name" . }}-access
+spec:
+  plugin:
+    jwt:
+      cookieName: ""
+      headerName: Cf-Access-Jwt-Assertion
+      issuers:
+        - issuer: {{ required "dashboard.access.issuer is required" .Values.dashboard.access.issuer | quote }}
+          jwks: {{ printf "%s/cdn-cgi/access/certs" (trimSuffix "/" .Values.dashboard.access.issuer) | quote }}
+      require:
+        aud: {{ required "dashboard.access.audience is required" .Values.dashboard.access.audience | quote }}
+      validMethods: [RS256]
+{{- end }}

@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-08",
+  "host": {
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "memory_gib": 32,
+    "macos": "27.2.1"
+  },
+  "docker": {
+    "architecture": "arm64",
+    "cpus": 10,
+    "memory_bytes": 12526305280
+  },
+  "rustfs_image_digest": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+  "flush_interval_seconds": 1,
+  "compaction_enabled": false,
+  "retention_enabled": false,
+  "catalog_checkpoints_enabled": true,
+  "backend_base_revision": "5d5c84185b439eb06395061200bd43c9946a156a",
+  "backend_image_id": "sha256:c0540eaf2671699b9e5235041831c740c7310499c411bd85ad2ed55fac103244",
+  "ingest_requests_per_minute_per_site": 1000000,
+  "ingest": {
+    "stage_duration_seconds": 30,
+    "final_checkpoint_sequence": 943025,
+    "stages": [
+      {
+        "workers": 8,
+        "elapsed_seconds": 30.0,
+        "requests_per_second": 2137.5,
+        "accepted_per_second": 2137.5,
+        "http_202": 64128,
+        "http_429": 0,
+        "http_503": 0,
+        "latency_ms": {
+          "p50": 3.52,
+          "p95": 5.26,
+          "p99": 7.28
+        }
+      },
+      {
+        "workers": 64,
+        "elapsed_seconds": 30.01,
+        "requests_per_second": 10665.5,
+        "accepted_per_second": 10665.5,
+        "http_202": 320049,
+        "http_429": 0,
+        "http_503": 0,
+        "latency_ms": {
+          "p50": 5.65,
+          "p95": 8.1,
+          "p99": 14.43
+        }
+      },
+      {
+        "workers": 256,
+        "elapsed_seconds": 30.01,
+        "requests_per_second": 18623.6,
+        "accepted_per_second": 18623.6,
+        "http_202": 558847,
+        "http_429": 0,
+        "http_503": 0,
+        "latency_ms": {
+          "p50": 11.75,
+          "p95": 24.42,
+          "p99": 33.48
+        }
+      }
+    ]
+  }
+}

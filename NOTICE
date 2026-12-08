@@ -1,0 +1,23 @@
+Bucketstream
+Copyright (c) 2026 Bucketstream contributors.
+
+Original Bucketstream code is licensed under the Elastic License 2.0
+(SPDX: Elastic-2.0). See LICENSE for the complete terms.
+
+Third-party code, datasets, fonts, and artwork retain their own licenses,
+copyrights, and trademarks. The project license does not replace those terms
+or grant rights to third-party material. Preserve the notices provided with
+those components.
+
+In the release image, /opt/bucketstream/licenses/ contains the Rust dependency,
+Rust standard library, DuckDB and DB-IP notices. The final image uses the Chainguard glibc-dynamic
+runtime base. The dashboard's Licenses page links to the browser
+dependency notices and credits for bundled fonts and artwork. Natural Earth map
+data is in the public domain. The bundled SQLite engine is public domain
+(https://www.sqlite.org/copyright.html).
+
+The Docker image includes the Snowplow referrer dataset under GPLv3. Its notice
+and license accompany referers.yml in /opt/bucketstream/snowplow-referer-parser/.
+The Matomo Device Detector rules and their LGPL-3.0-or-later license are in
+/opt/bucketstream/device-detector/. The original Bucketstream license applies
+to the server and dashboard. LICENSE_AUDIT.md records distribution questions.

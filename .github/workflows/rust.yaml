@@ -1,0 +1,30 @@
+name: Rust quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rustfmt and Clippy
+        run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.96.0 fmt --all --check
+      - name: Install the pinned DuckDB test library
+        run: |
+          duckdb_dir="$RUNNER_TEMP/duckdb"
+          archive="$RUNNER_TEMP/duckdb-shared-libs-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-shared-libs-linux-amd64.tar.gz \
+            -o "$archive"
+          echo "e25502612fed533a243b61f23a2a574daad030e7e88906222a5f0ab30d06769e  $archive" | sha256sum -c -
+          mkdir -p "$duckdb_dir"
+          tar -xzf "$archive" -C "$duckdb_dir"
+          printf 'DUCKDB_LIB_DIR=%s\nLD_LIBRARY_PATH=%s\n' "$duckdb_dir" "$duckdb_dir" >> "$GITHUB_ENV"
+      - run: cargo +1.96.0 clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo +1.96.0 test --all-targets --all-features --locked

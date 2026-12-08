@@ -1,0 +1,1102 @@
+{
+  "environment": {
+    "testDate": "2026-12-04",
+    "revisions": {
+      "old": "4fff59b024973e8673ab55433263eb1c781a9441",
+      "current": "367f2ebaba9ddb5fab815094532921d902a4eef0"
+    },
+    "host": {
+      "model": "MacBookPro18,3",
+      "chip": "Apple M1 Pro",
+      "os": "macOS 27.0.1",
+      "cpus": 10,
+      "memoryBytes": 34359738368
+    },
+    "dockerVm": {
+      "os": "linux",
+      "architecture": "arm64",
+      "cpus": 10,
+      "memoryBytes": 12526305280
+    },
+    "rustfsDigest": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+    "images": {
+      "old": "sha256:14df0efe132e9ce8af9157c7ab96d620d431aa3ce925592f1760014504defbc3",
+      "current": "sha256:7292b3302f69caba3cf3cb93a616f453490d3a017d139c32c8f326af4e6bc46d",
+      "old-runner": "sha256:32280175493c4082afc90a9f8ebff807684538f5096f55cbd3f957cc39d48766",
+      "current-runner": "sha256:182c8d2b4e29bd84af44a5b75c3307487f75a41a84d3ba3277415fc39fa2b0d3",
+      "shared-runner": "sha256:ee6b74a27bff7a2d18348a20513a685731dc40cd89728add0002f8d682d2662a"
+    },
+    "workload": {
+      "endpoint": "POST /api/event",
+      "workers": [
+        8,
+        64,
+        256
+      ],
+      "smokeSeconds": 2,
+      "pairedSeconds": 30,
+      "archiveFlushSeconds": 1,
+      "compactionEnabled": false,
+      "retentionEnabled": false
+    }
+  },
+  "publishedAccepted": [
+    998,
+    4073,
+    5360
+  ],
+  "smoke": {
+    "old": [
+      {
+        "workers": 8,
+        "elapsed": 2,
+        "attempted": 2020.9,
+        "accepted": 2020.9,
+        "status202": 4048,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 3.85,
+        "p95": 4.97,
+        "p99": 6.85
+      },
+      {
+        "workers": 64,
+        "elapsed": 2,
+        "attempted": 11411.4,
+        "accepted": 11411.4,
+        "status202": 22876,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 5.3,
+        "p95": 7.99,
+        "p99": 13.01
+      },
+      {
+        "workers": 256,
+        "elapsed": 2.01,
+        "attempted": 22523.2,
+        "accepted": 22523.2,
+        "status202": 45332,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 10.22,
+        "p95": 19.09,
+        "p99": 26.62
+      }
+    ],
+    "current": [
+      {
+        "workers": 8,
+        "elapsed": 2,
+        "attempted": 2102.7,
+        "accepted": 2102.7,
+        "status202": 4206,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 3.63,
+        "p95": 5.05,
+        "p99": 7.28
+      },
+      {
+        "workers": 64,
+        "elapsed": 2.01,
+        "attempted": 11472.6,
+        "accepted": 11472.6,
+        "status202": 23006,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 5.36,
+        "p95": 7.57,
+        "p99": 9.92
+      },
+      {
+        "workers": 256,
+        "elapsed": 2.04,
+        "attempted": 21719,
+        "accepted": 21719,
+        "status202": 44256,
+        "rejected": 0,
+        "rejectionPercent": 0,
+        "p50": 10.26,
+        "p95": 21.25,
+        "p99": 31.36
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "tag": "pair1",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 1875.7,
+          "accepted": 1875.7,
+          "status202": 56274,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.84,
+          "p95": 5.82,
+          "p99": 10.03
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10820.9,
+          "accepted": 10820.9,
+          "status202": 324694,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.48,
+          "p95": 8.31,
+          "p99": 16.37
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.01,
+          "attempted": 18634.9,
+          "accepted": 18634.9,
+          "status202": 559296,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.18,
+          "p95": 28.07,
+          "p99": 44.54
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2121.6,
+          "accepted": 2121.6,
+          "status202": 63652,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.55,
+          "p95": 5.06,
+          "p99": 7.75
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10357.5,
+          "accepted": 10357.5,
+          "status202": 310824,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.5,
+          "p95": 9.83,
+          "p99": 17.65
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.03,
+          "attempted": 12250.8,
+          "accepted": 12250.8,
+          "status202": 367851,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 13.23,
+          "p95": 56.4,
+          "p99": 110.79
+        }
+      ]
+    },
+    {
+      "tag": "pair2",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 1703.6,
+          "accepted": 1703.6,
+          "status202": 51115,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.77,
+          "p95": 8.43,
+          "p99": 23.42
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 7405.2,
+          "accepted": 7405.2,
+          "status202": 222216,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.45,
+          "p95": 26.9,
+          "p99": 61.9
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.04,
+          "attempted": 18117.9,
+          "accepted": 18117.9,
+          "status202": 544351,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 10.54,
+          "p95": 28.89,
+          "p99": 62
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2060.4,
+          "accepted": 2060.4,
+          "status202": 61817,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.59,
+          "p95": 5.12,
+          "p99": 8.49
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 9988.2,
+          "accepted": 9988.2,
+          "status202": 299699,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.63,
+          "p95": 10.6,
+          "p99": 22.13
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.05,
+          "attempted": 16745.7,
+          "accepted": 16745.7,
+          "status202": 503206,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.68,
+          "p95": 30.82,
+          "p99": 64.54
+        }
+      ]
+    },
+    {
+      "tag": "pair3",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2043.2,
+          "accepted": 2043.2,
+          "status202": 61307,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.64,
+          "p95": 5.12,
+          "p99": 8.53
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.04,
+          "attempted": 10315.8,
+          "accepted": 10315.8,
+          "status202": 309853,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.29,
+          "p95": 9.59,
+          "p99": 24.94
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.06,
+          "attempted": 10421.5,
+          "accepted": 10421.5,
+          "status202": 313248,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 15.54,
+          "p95": 66.54,
+          "p99": 153.73
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2070.9,
+          "accepted": 2070.9,
+          "status202": 62131,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.6,
+          "p95": 5.05,
+          "p99": 8.24
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10744.1,
+          "accepted": 10744.1,
+          "status202": 322437,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.42,
+          "p95": 9.08,
+          "p99": 15.91
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.01,
+          "attempted": 19605.3,
+          "accepted": 19605.3,
+          "status202": 588410,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.01,
+          "p95": 24.01,
+          "p99": 35.21
+        }
+      ]
+    },
+    {
+      "tag": "pair4",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2047.3,
+          "accepted": 2047.3,
+          "status202": 61429,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.61,
+          "p95": 5.43,
+          "p99": 8.29
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10661.6,
+          "accepted": 10661.6,
+          "status202": 319916,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.3,
+          "p95": 8.17,
+          "p99": 22.18
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.02,
+          "attempted": 20750.6,
+          "accepted": 20750.6,
+          "status202": 622953,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 10.66,
+          "p95": 22.32,
+          "p99": 35.41
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2112.9,
+          "accepted": 2112.9,
+          "status202": 63394,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.6,
+          "p95": 4.75,
+          "p99": 7.36
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 9176.2,
+          "accepted": 9176.2,
+          "status202": 275335,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.95,
+          "p95": 11.68,
+          "p99": 22.21
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.04,
+          "attempted": 19641.5,
+          "accepted": 19641.5,
+          "status202": 589961,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.11,
+          "p95": 24.87,
+          "p99": 34.71
+        }
+      ]
+    },
+    {
+      "tag": "pair5",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2046.6,
+          "accepted": 2046.6,
+          "status202": 61404,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.67,
+          "p95": 5.35,
+          "p99": 8.1
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10571.7,
+          "accepted": 10571.7,
+          "status202": 317252,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.41,
+          "p95": 9.59,
+          "p99": 18.43
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.01,
+          "attempted": 19635.7,
+          "accepted": 19635.7,
+          "status202": 589303,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 10.41,
+          "p95": 25.86,
+          "p99": 45.17
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 1779.9,
+          "accepted": 1779.9,
+          "status202": 53403,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.6,
+          "p95": 7.37,
+          "p99": 22.42
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.01,
+          "attempted": 10006.5,
+          "accepted": 10006.5,
+          "status202": 300269,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.64,
+          "p95": 11.19,
+          "p99": 21.42
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.02,
+          "attempted": 18667,
+          "accepted": 18667,
+          "status202": 560378,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.09,
+          "p95": 25.08,
+          "p99": 44.77
+        }
+      ]
+    },
+    {
+      "tag": "pair6",
+      "old": [
+        {
+          "workers": 8,
+          "elapsed": 30,
+          "attempted": 2152.4,
+          "accepted": 2152.4,
+          "status202": 64579,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.46,
+          "p95": 5.6,
+          "p99": 7.05
+        },
+        {
+          "workers": 64,
+          "elapsed": 30,
+          "attempted": 11298.9,
+          "accepted": 11298.9,
+          "status202": 339009,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 5.31,
+          "p95": 7.6,
+          "p99": 15.03
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.01,
+          "attempted": 21110.9,
+          "accepted": 21110.9,
+          "status202": 633640,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 10.55,
+          "p95": 21.64,
+          "p99": 35.17
+        }
+      ],
+      "current": [
+        {
+          "workers": 8,
+          "elapsed": 30.01,
+          "attempted": 1733.4,
+          "accepted": 1733.4,
+          "status202": 52014,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 3.54,
+          "p95": 8.72,
+          "p99": 23.89
+        },
+        {
+          "workers": 64,
+          "elapsed": 30.02,
+          "attempted": 6947.3,
+          "accepted": 6947.3,
+          "status202": 208543,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 6.01,
+          "p95": 29.81,
+          "p99": 53.39
+        },
+        {
+          "workers": 256,
+          "elapsed": 30.02,
+          "attempted": 19825.1,
+          "accepted": 19825.1,
+          "status202": 595157,
+          "rejected": 0,
+          "rejectionPercent": 0,
+          "p50": 11.09,
+          "p95": 24.11,
+          "p99": 34.13
+        }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "workers": 8,
+      "metrics": {
+        "attempted": {
+          "old": {
+            "median": 2044.9,
+            "min": 1703.6,
+            "max": 2152.4
+          },
+          "current": {
+            "median": 2065.65,
+            "min": 1733.4,
+            "max": 2121.6
+          },
+          "difference": {
+            "median": 46.65000000000009,
+            "min": -419,
+            "max": 356.8000000000002
+          },
+          "percentChanges": {
+            "median": 2.2799683577748087,
+            "min": -19.466641888124883,
+            "max": 20.94388354073727
+          },
+          "pairsUp": 4,
+          "pairsDown": 2
+        },
+        "accepted": {
+          "old": {
+            "median": 2044.9,
+            "min": 1703.6,
+            "max": 2152.4
+          },
+          "current": {
+            "median": 2065.65,
+            "min": 1733.4,
+            "max": 2121.6
+          },
+          "difference": {
+            "median": 46.65000000000009,
+            "min": -419,
+            "max": 356.8000000000002
+          },
+          "percentChanges": {
+            "median": 2.2799683577748087,
+            "min": -19.466641888124883,
+            "max": 20.94388354073727
+          },
+          "pairsUp": 4,
+          "pairsDown": 2
+        },
+        "rejected": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "rejectionPercent": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "p50": {
+          "old": {
+            "median": 3.6550000000000002,
+            "min": 3.46,
+            "max": 3.84
+          },
+          "current": {
+            "median": 3.5949999999999998,
+            "min": 3.54,
+            "max": 3.6
+          },
+          "difference": {
+            "median": -0.05499999999999994,
+            "min": -0.29000000000000004,
+            "max": 0.08000000000000007
+          },
+          "percentChanges": {
+            "median": -1.5031290235649892,
+            "min": -7.552083333333335,
+            "max": 2.3121387283237014
+          },
+          "pairsUp": 1,
+          "pairsDown": 5
+        },
+        "p95": {
+          "old": {
+            "median": 5.515,
+            "min": 5.12,
+            "max": 8.43
+          },
+          "current": {
+            "median": 5.09,
+            "min": 4.75,
+            "max": 8.72
+          },
+          "difference": {
+            "median": -0.375,
+            "min": -3.3099999999999996,
+            "max": 3.120000000000001
+          },
+          "percentChanges": {
+            "median": -6.945103878913444,
+            "min": -39.26453143534994,
+            "max": 55.71428571428574
+          },
+          "pairsUp": 2,
+          "pairsDown": 4
+        },
+        "p99": {
+          "old": {
+            "median": 8.41,
+            "min": 7.05,
+            "max": 23.42
+          },
+          "current": {
+            "median": 8.365,
+            "min": 7.36,
+            "max": 23.89
+          },
+          "difference": {
+            "median": -0.609999999999999,
+            "min": -14.930000000000001,
+            "max": 16.84
+          },
+          "percentChanges": {
+            "median": -7.309050438599582,
+            "min": -63.74893253629377,
+            "max": 238.86524822695037
+          },
+          "pairsUp": 2,
+          "pairsDown": 4
+        }
+      },
+      "new503Pairs": 0
+    },
+    {
+      "workers": 64,
+      "metrics": {
+        "attempted": {
+          "old": {
+            "median": 10616.650000000001,
+            "min": 7405.2,
+            "max": 11298.9
+          },
+          "current": {
+            "median": 9997.35,
+            "min": 6947.3,
+            "max": 10744.1
+          },
+          "difference": {
+            "median": -514.3000000000002,
+            "min": -4351.599999999999,
+            "max": 2583.000000000001
+          },
+          "percentChanges": {
+            "median": -4.814401307861049,
+            "min": -38.51348361344909,
+            "max": 34.88089450656297
+          },
+          "pairsUp": 2,
+          "pairsDown": 4
+        },
+        "accepted": {
+          "old": {
+            "median": 10616.650000000001,
+            "min": 7405.2,
+            "max": 11298.9
+          },
+          "current": {
+            "median": 9997.35,
+            "min": 6947.3,
+            "max": 10744.1
+          },
+          "difference": {
+            "median": -514.3000000000002,
+            "min": -4351.599999999999,
+            "max": 2583.000000000001
+          },
+          "percentChanges": {
+            "median": -4.814401307861049,
+            "min": -38.51348361344909,
+            "max": 34.88089450656297
+          },
+          "pairsUp": 2,
+          "pairsDown": 4
+        },
+        "rejected": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "rejectionPercent": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "p50": {
+          "old": {
+            "median": 5.359999999999999,
+            "min": 5.29,
+            "max": 5.48
+          },
+          "current": {
+            "median": 5.635,
+            "min": 5.42,
+            "max": 6.01
+          },
+          "difference": {
+            "median": 0.20499999999999963,
+            "min": 0.019999999999999574,
+            "max": 0.7000000000000002
+          },
+          "percentChanges": {
+            "median": 3.777069307602293,
+            "min": 0.3649635036496272,
+            "max": 13.182674199623357
+          },
+          "pairsUp": 6,
+          "pairsDown": 0
+        },
+        "p95": {
+          "old": {
+            "median": 8.95,
+            "min": 7.6,
+            "max": 26.9
+          },
+          "current": {
+            "median": 10.895,
+            "min": 9.08,
+            "max": 29.81
+          },
+          "difference": {
+            "median": 1.5599999999999996,
+            "min": -16.299999999999997,
+            "max": 22.21
+          },
+          "percentChanges": {
+            "median": 17.487630642127463,
+            "min": -60.59479553903345,
+            "max": 292.2368421052632
+          },
+          "pairsUp": 4,
+          "pairsDown": 2
+        },
+        "p99": {
+          "old": {
+            "median": 20.305,
+            "min": 15.03,
+            "max": 61.9
+          },
+          "current": {
+            "median": 21.775,
+            "min": 15.91,
+            "max": 53.39
+          },
+          "difference": {
+            "median": 0.6549999999999994,
+            "min": -39.769999999999996,
+            "max": 38.36
+          },
+          "percentChanges": {
+            "median": 3.977219208860911,
+            "min": -64.24878836833602,
+            "max": 255.2228875582169
+          },
+          "pairsUp": 4,
+          "pairsDown": 2
+        }
+      },
+      "new503Pairs": 0
+    },
+    {
+      "workers": 256,
+      "metrics": {
+        "attempted": {
+          "old": {
+            "median": 19135.300000000003,
+            "min": 10421.5,
+            "max": 21110.9
+          },
+          "current": {
+            "median": 19136.15,
+            "min": 12250.8,
+            "max": 19825.1
+          },
+          "difference": {
+            "median": -1197.4500000000007,
+            "min": -6384.100000000002,
+            "max": 9183.8
+          },
+          "percentChanges": {
+            "median": -5.717799087673137,
+            "min": -34.258836913533216,
+            "max": 88.12359065393656
+          },
+          "pairsUp": 1,
+          "pairsDown": 5
+        },
+        "accepted": {
+          "old": {
+            "median": 19135.300000000003,
+            "min": 10421.5,
+            "max": 21110.9
+          },
+          "current": {
+            "median": 19136.15,
+            "min": 12250.8,
+            "max": 19825.1
+          },
+          "difference": {
+            "median": -1197.4500000000007,
+            "min": -6384.100000000002,
+            "max": 9183.8
+          },
+          "percentChanges": {
+            "median": -5.717799087673137,
+            "min": -34.258836913533216,
+            "max": 88.12359065393656
+          },
+          "pairsUp": 1,
+          "pairsDown": 5
+        },
+        "rejected": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "rejectionPercent": {
+          "old": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "current": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "difference": {
+            "median": 0,
+            "min": 0,
+            "max": 0
+          },
+          "percentChanges": null,
+          "pairsUp": 0,
+          "pairsDown": 0
+        },
+        "p50": {
+          "old": {
+            "median": 10.605,
+            "min": 10.41,
+            "max": 15.54
+          },
+          "current": {
+            "median": 11.1,
+            "min": 11.01,
+            "max": 13.23
+          },
+          "difference": {
+            "median": 0.6099999999999994,
+            "min": -4.529999999999999,
+            "max": 2.0500000000000007
+          },
+          "percentChanges": {
+            "median": 5.825332003951718,
+            "min": -29.150579150579148,
+            "max": 18.33631484794276
+          },
+          "pairsUp": 5,
+          "pairsDown": 1
+        },
+        "p95": {
+          "old": {
+            "median": 26.965,
+            "min": 21.64,
+            "max": 66.54
+          },
+          "current": {
+            "median": 24.975,
+            "min": 24.01,
+            "max": 56.4
+          },
+          "difference": {
+            "median": 2.1999999999999993,
+            "min": -42.53,
+            "max": 28.33
+          },
+          "percentChanges": {
+            "median": 9.04728017356932,
+            "min": -63.91644123835287,
+            "max": 100.92625578909868
+          },
+          "pairsUp": 4,
+          "pairsDown": 2
+        },
+        "p99": {
+          "old": {
+            "median": 44.855000000000004,
+            "min": 35.17,
+            "max": 153.73
+          },
+          "current": {
+            "median": 39.99,
+            "min": 34.13,
+            "max": 110.79
+          },
+          "difference": {
+            "median": -0.5499999999999972,
+            "min": -118.51999999999998,
+            "max": 66.25
+          },
+          "percentChanges": {
+            "median": -1.4311931010634262,
+            "min": -77.09620763676575,
+            "max": 148.7427031881455
+          },
+          "pairsUp": 2,
+          "pairsDown": 4
+        }
+      },
+      "new503Pairs": 0
+    }
+  ]
+}

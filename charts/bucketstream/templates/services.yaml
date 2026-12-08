@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "bucketstream.name" . }}-headless
+spec:
+  clusterIP: None
+  selector:
+    {{- include "bucketstream.selector" . | nindent 4 }}
+  ports:
+    - {name: collector, port: 8080, targetPort: collector}
+{{ range $name := list "collector" "dashboard" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "bucketstream.name" $ }}-{{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "bucketstream.selector" $ | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{ $name }}
+{{ end }}

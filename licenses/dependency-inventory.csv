@@ -1,0 +1,797 @@
+inventory,package,version,declared_license,upstream_or_archive,evidence,top_level_notice_files
+cargo-resolved,actix-codec,0.5.4,MIT OR Apache-2.0,https://github.com/actix/actix-net,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-http,3.22.0,MIT OR Apache-2.0,https://github.com/actix/actix-web,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-macros,0.2.5,MIT OR Apache-2.0,https://github.com/actix/actix-net,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-router,0.5.5,MIT OR Apache-2.0,https://github.com/actix/actix-web,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-rt,2.16.0,MIT OR Apache-2.0,https://github.com/actix/actix-net/tree/main/actix-rt,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-server,2.10.0,MIT OR Apache-2.0,https://github.com/actix/actix-net/tree/main/actix-server,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-service,2.0.3,MIT OR Apache-2.0,https://github.com/actix/actix-net,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-utils,3.0.2,MIT OR Apache-2.0,https://github.com/actix/actix-net,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-web,4.20.0,MIT OR Apache-2.0,https://github.com/actix/actix-web,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,actix-web-codegen,4.6.0,MIT OR Apache-2.0,https://github.com/actix/actix-web,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,adler2,2.0.1,0BSD OR MIT OR Apache-2.0,https://github.com/oyvindln/adler2,Cargo metadata and local crate manifest,LICENSE-0BSD | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,ahash,0.8.13,MIT OR Apache-2.0,https://github.com/tkaitchuck/ahash,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,aho-corasick,1.1.5,Unlicense OR MIT,https://github.com/BurntSushi/aho-corasick,Cargo metadata and local crate manifest,COPYING | LICENSE-MIT | UNLICENSE
+cargo-resolved,alloc-no-stdlib,3.0.0,BSD-3-Clause,https://github.com/dropbox/rust-alloc-no-stdlib,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,alloc-stdlib,0.3.0,BSD-3-Clause,https://github.com/dropbox/rust-alloc-no-stdlib,Cargo metadata and local crate manifest,
+cargo-resolved,android_system_properties,0.1.6,MIT OR Apache-2.0,https://github.com/nical/android_system_properties,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,anyhow,1.0.105,MIT OR Apache-2.0,https://github.com/dtolnay/anyhow,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,arrow,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-arith,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-array,60.2.0,Apache-2.0 AND MIT,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE-MIT | LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-buffer,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-cast,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-cmp,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-data,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-ord,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-row,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-schema,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-select,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,arrow-string,60.2.0,Apache-2.0,https://github.com/apache/arrow-rs,Cargo metadata and local crate manifest,LICENSE.txt | NOTICE.txt
+cargo-resolved,atoi,3.1.1,MIT,https://github.com/pacman82/atoi-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,autocfg,1.5.1,Apache-2.0 OR MIT,https://github.com/cuviper/autocfg,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,base64,0.23.1,MIT OR Apache-2.0,https://github.com/marshallpierce/rust-base64,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,bitflags,2.13.2,MIT OR Apache-2.0,https://github.com/bitflags/bitflags,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,block-buffer,0.12.1,MIT OR Apache-2.0,https://github.com/RustCrypto/utils,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,brotli,9.1.3,BSD-3-Clause AND MIT,https://github.com/dropbox/rust-brotli,Cargo metadata and local crate manifest,LICENSE.BSD-3-Clause | LICENSE.MIT
+cargo-resolved,brotli-decompressor,6.3.2,BSD-3-Clause/MIT,https://github.com/dropbox/rust-brotli-decompressor,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,bumpalo,3.20.4,MIT OR Apache-2.0,https://github.com/fitzgen/bumpalo,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,bytes,1.12.2,MIT,https://github.com/tokio-rs/bytes,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,bytestring,1.6.0,MIT OR Apache-2.0,https://github.com/actix/actix-net/tree/main/bytestring,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,cast,0.3.0,MIT OR Apache-2.0,https://github.com/japaric/cast.rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,cc,1.11.3,MIT OR Apache-2.0,https://github.com/rust-lang/cc-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,cfg-if,1.0.5,MIT OR Apache-2.0,https://github.com/rust-lang/cfg-if,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,chacha20,0.10.2,MIT OR Apache-2.0,https://github.com/RustCrypto/stream-ciphers,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,chrono,0.4.45,MIT OR Apache-2.0,https://github.com/chronotope/chrono,Cargo metadata and local crate manifest,LICENSE.txt
+cargo-resolved,cmov,0.5.4,Apache-2.0 OR MIT,https://github.com/RustCrypto/utils,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,comfy-table,8.0.1,MIT,https://github.com/nukesor/comfy-table,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,const-oid,0.10.3,Apache-2.0 OR MIT,https://github.com/RustCrypto/formats,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,const-random,0.1.18,MIT OR Apache-2.0,https://github.com/tkaitchuck/constrandom,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,const-random-macro,0.1.16,MIT OR Apache-2.0,https://github.com/tkaitchuck/constrandom,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,convert_case,0.10.0,MIT,https://github.com/rutrum/convert-case,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,cookie,0.16.2,MIT OR Apache-2.0,https://github.com/SergioBenitez/cookie-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,core-foundation-sys,0.8.7,MIT OR Apache-2.0,https://github.com/servo/core-foundation-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,core_detect,1.0.0,MIT/Apache-2.0,https://github.com/thomcc/core_detect,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,cpufeatures,0.3.1,MIT OR Apache-2.0,https://github.com/RustCrypto/utils,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,crc32fast,1.5.5,MIT OR Apache-2.0,https://github.com/srijs/rust-crc32fast,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,crunchy,0.2.4,MIT,https://github.com/eira-fransham/crunchy,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,crypto-common,0.2.2,MIT OR Apache-2.0,https://github.com/RustCrypto/traits,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,csv,1.4.0,Unlicense/MIT,https://github.com/BurntSushi/rust-csv,Cargo metadata and local crate manifest,COPYING | LICENSE-MIT | UNLICENSE
+cargo-resolved,csv-core,0.1.13,Unlicense/MIT,https://github.com/BurntSushi/rust-csv,Cargo metadata and local crate manifest,COPYING | LICENSE-MIT | UNLICENSE
+cargo-resolved,ctutils,0.4.8,Apache-2.0 OR MIT,https://github.com/RustCrypto/utils,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,deranged,0.5.9,MIT OR Apache-2.0,https://github.com/jhpratt/deranged,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,derive_more,2.1.1,MIT,https://github.com/JelteF/derive_more,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,derive_more-impl,2.1.1,MIT,https://github.com/JelteF/derive_more,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,digest,0.11.3,MIT OR Apache-2.0,https://github.com/RustCrypto/traits,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,displaydoc,0.2.7,MIT OR Apache-2.0,https://github.com/yaahc/displaydoc,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,duckdb,1.20001.0,MIT,https://github.com/duckdb/duckdb-rs,Cargo metadata and local crate manifest,
+cargo-resolved,either,1.19.0,MIT OR Apache-2.0,https://github.com/rayon-rs/either,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,encoding_rs,0.8.44,(Apache-2.0 OR MIT) AND BSD-3-Clause,https://github.com/hsivonen/encoding_rs,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT | LICENSE-WHATWG
+cargo-resolved,equivalent,1.0.3,Apache-2.0 OR MIT,https://github.com/indexmap-rs/equivalent,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,errno,0.3.15,MIT OR Apache-2.0,https://github.com/lambda-fairy/rust-errno,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,fallible-iterator,0.3.0,MIT/Apache-2.0,https://github.com/sfackler/rust-fallible-iterator,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,fallible-streaming-iterator,0.1.9,MIT/Apache-2.0,https://github.com/sfackler/fallible-streaming-iterator,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,filetime,0.2.30,MIT/Apache-2.0,https://github.com/alexcrichton/filetime,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,find-msvc-tools,0.1.15,MIT OR Apache-2.0,https://github.com/rust-lang/cc-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,flate2,1.1.11,MIT OR Apache-2.0,https://github.com/rust-lang/flate2-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,fnv,1.0.7,Apache-2.0 / MIT,https://github.com/servo/rust-fnv,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,foldhash,0.1.5,Zlib,https://github.com/orlp/foldhash,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,foldhash,0.2.0,Zlib,https://github.com/orlp/foldhash,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,form_urlencoded,1.2.3,MIT OR Apache-2.0,https://github.com/servo/rust-url,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,futures-core,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,futures-sink,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,futures-task,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,futures-util,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/futures-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,getrandom,0.2.17,MIT OR Apache-2.0,https://github.com/rust-random/getrandom,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,getrandom,0.4.3,MIT OR Apache-2.0,https://github.com/rust-random/getrandom,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,h2,0.3.27,MIT,https://github.com/hyperium/h2,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,half,2.7.1,MIT OR Apache-2.0,https://github.com/VoidStarKat/half-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hashbrown,0.15.5,MIT OR Apache-2.0,https://github.com/rust-lang/hashbrown,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hashbrown,0.16.1,MIT OR Apache-2.0,https://github.com/rust-lang/hashbrown,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hashbrown,0.17.2,MIT OR Apache-2.0,https://github.com/rust-lang/hashbrown,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hashlink,0.10.0,MIT OR Apache-2.0,https://github.com/kyren/hashlink,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hashlink,0.11.1,MIT OR Apache-2.0,https://github.com/djc/hashlink,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,heck,0.5.0,MIT OR Apache-2.0,https://github.com/withoutboats/heck,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hmac,0.13.0,MIT OR Apache-2.0,https://github.com/RustCrypto/MACs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,http,0.2.12,MIT OR Apache-2.0,https://github.com/hyperium/http,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,httparse,1.10.1,MIT OR Apache-2.0,https://github.com/seanmonstar/httparse,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,httpdate,1.0.3,MIT OR Apache-2.0,https://github.com/pyfisch/httpdate,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,hybrid-array,0.4.15,MIT OR Apache-2.0,https://github.com/RustCrypto/hybrid-array,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,iana-time-zone,0.1.65,MIT OR Apache-2.0,https://github.com/strawlab/iana-time-zone,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,iana-time-zone-haiku,0.1.2,MIT OR Apache-2.0,https://github.com/strawlab/iana-time-zone,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,icu_collections,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_locale_core,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_normalizer,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_normalizer_data,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_properties,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_properties_data,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,icu_provider,2.4.0,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,idna,1.1.0,MIT OR Apache-2.0,https://github.com/servo/rust-url/,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,idna_adapter,1.2.2,Apache-2.0 OR MIT,https://github.com/hsivonen/idna_adapter,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,impl-more,0.3.10,MIT OR Apache-2.0,https://github.com/robjtede/impl-more,Cargo metadata and local crate manifest,
+cargo-resolved,indexmap,2.14.2,Apache-2.0 OR MIT,https://github.com/indexmap-rs/indexmap,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,ip_network,0.4.1,BSD-2-Clause,https://github.com/JakubOnderka/ip_network,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,ipnetwork,0.21.1,MIT OR Apache-2.0,https://github.com/achanda/ipnetwork,Cargo metadata and local crate manifest,LICENSE-APACHE.md | LICENSE-MIT.md
+cargo-resolved,itertools,0.14.0,MIT OR Apache-2.0,https://github.com/rust-itertools/itertools,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,itoa,1.0.19,MIT OR Apache-2.0,https://github.com/dtolnay/itoa,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,jobserver,0.1.35,MIT OR Apache-2.0,https://github.com/rust-lang/jobserver-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,js-sys,0.3.107,MIT OR Apache-2.0,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,language-tags,0.3.2,MIT/Apache-2.0,https://github.com/pyfisch/rust-language-tags,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,lexical-core,1.0.6,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+cargo-resolved,lexical-parse-float,1.0.6,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+cargo-resolved,lexical-parse-integer,1.0.6,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+cargo-resolved,lexical-util,1.0.7,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,lexical-write-float,1.0.6,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+cargo-resolved,lexical-write-integer,1.0.6,MIT/Apache-2.0,https://github.com/Alexhuszagh/rust-lexical,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+cargo-resolved,libc,0.2.191,MIT OR Apache-2.0,https://github.com/rust-lang/libc,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,libduckdb-sys,1.20001.0,MIT,https://github.com/duckdb/duckdb-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,libm,0.2.16,MIT,https://github.com/rust-lang/compiler-builtins,Cargo metadata and local crate manifest,LICENSE.txt
+cargo-resolved,libsqlite3-sys,0.37.0,MIT,https://github.com/rusqlite/rusqlite,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,linux-raw-sys,0.12.1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,https://github.com/sunfishcode/linux-raw-sys,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-Apache-2.0_WITH_LLVM-exception | LICENSE-MIT
+cargo-resolved,litemap,0.8.3,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,local-channel,0.1.7,MIT OR Apache-2.0,https://github.com/actix/actix-net/tree/main/local-channel,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,local-waker,0.1.5,MIT OR Apache-2.0,https://github.com/actix/actix-net/tree/main/local-waker,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,lock_api,0.4.14,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,log,0.4.35,MIT OR Apache-2.0,https://github.com/rust-lang/log,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,maxminddb,0.27.3,ISC,https://github.com/oschwald/maxminddb-rust,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,memchr,2.8.3,Unlicense OR MIT,https://github.com/BurntSushi/memchr,Cargo metadata and local crate manifest,COPYING | LICENSE-MIT | UNLICENSE
+cargo-resolved,mime,0.3.18,MIT OR Apache-2.0,https://github.com/hyperium/mime,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,miniz_oxide,0.9.1,MIT OR Zlib OR Apache-2.0,https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide,Cargo metadata and local crate manifest,LICENSE | LICENSE-APACHE.md | LICENSE-MIT.md | LICENSE-ZLIB.md
+cargo-resolved,mio,1.2.5,MIT,https://github.com/tokio-rs/mio,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,multiversion_no_op,1.0.0,Apache-2.0 OR MIT,https://github.com/hsivonen/multiversion_no_op,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,num-bigint,0.5.1,MIT OR Apache-2.0,https://github.com/rust-num/num-bigint,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,num-complex,0.4.6,MIT OR Apache-2.0,https://github.com/rust-num/num-complex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,num-conv,0.2.2,MIT OR Apache-2.0,https://github.com/jhpratt/num-conv,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,num-integer,0.1.47,MIT OR Apache-2.0,https://github.com/rust-num/num-integer,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,num-traits,0.2.19,MIT OR Apache-2.0,https://github.com/rust-num/num-traits,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,once_cell,1.21.4,MIT OR Apache-2.0,https://github.com/matklad/once_cell,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,parking_lot,0.12.5,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,parking_lot_core,0.9.12,MIT OR Apache-2.0,https://github.com/Amanieu/parking_lot,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,percent-encoding,2.3.2,MIT OR Apache-2.0,https://github.com/servo/rust-url/,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,pin-project-lite,0.2.18,Apache-2.0 OR MIT,https://github.com/taiki-e/pin-project-lite,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,pkg-config,0.3.34,MIT OR Apache-2.0,https://github.com/rust-lang/pkg-config-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,potential_utf,0.1.6,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,powerfmt,0.2.1,MIT OR Apache-2.0,https://github.com/jhpratt/powerfmt,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,proc-macro2,1.0.107,MIT OR Apache-2.0,https://github.com/dtolnay/proc-macro2,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,quote,1.0.47,MIT OR Apache-2.0,https://github.com/dtolnay/quote,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,r-efi,6.0.0,MIT OR Apache-2.0 OR LGPL-2.1-or-later,https://github.com/r-efi/r-efi,Cargo metadata and local crate manifest,
+cargo-resolved,rand,0.10.4,MIT OR Apache-2.0,https://github.com/rust-random/rand,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,rand_core,0.10.1,MIT OR Apache-2.0,https://github.com/rust-random/rand_core,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,redox_syscall,0.5.18,MIT,https://gitlab.redox-os.org/redox-os/syscall,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,regex,1.13.2,MIT OR Apache-2.0,https://github.com/rust-lang/regex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,regex-automata,0.4.19,MIT OR Apache-2.0,https://github.com/rust-lang/regex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,regex-filtered,0.2.1,BSD-3-Clause,https://github.com/ua-parser/uap-rust/,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,regex-lite,0.1.9,MIT OR Apache-2.0,https://github.com/rust-lang/regex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,regex-syntax,0.8.12,MIT OR Apache-2.0,https://github.com/rust-lang/regex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,rsqlite-vfs,0.1.1,MIT,,Cargo metadata and local crate manifest,
+cargo-resolved,rusqlite,0.39.0,MIT,https://github.com/rusqlite/rusqlite,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,rustc_version,0.4.1,MIT OR Apache-2.0,https://github.com/djc/rustc-version-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,rustix,1.1.6,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,https://github.com/bytecodealliance/rustix,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-Apache-2.0_WITH_LLVM-exception | LICENSE-MIT
+cargo-resolved,rustversion,1.0.23,MIT OR Apache-2.0,https://github.com/dtolnay/rustversion,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,ryu,1.0.23,Apache-2.0 OR BSL-1.0,https://github.com/dtolnay/ryu,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-BOOST
+cargo-resolved,scopeguard,1.2.0,MIT OR Apache-2.0,https://github.com/bluss/scopeguard,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,semver,1.0.28,MIT OR Apache-2.0,https://github.com/dtolnay/semver,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_core,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_derive,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_json,1.0.154,MIT OR Apache-2.0,https://github.com/serde-rs/json,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_urlencoded,0.7.1,MIT/Apache-2.0,https://github.com/nox/serde_urlencoded,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_yaml_ng,0.10.0,MIT,https://github.com/acatton/serde-yaml-ng,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,sha1,0.11.0,MIT OR Apache-2.0,https://github.com/RustCrypto/hashes,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,sha2,0.11.1,MIT OR Apache-2.0,https://github.com/RustCrypto/hashes,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,shlex,2.0.1,MIT OR Apache-2.0,https://github.com/comex/rust-shlex,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,signal-hook-registry,1.4.8,MIT OR Apache-2.0,https://github.com/vorner/signal-hook,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,simd-adler32,0.3.10,MIT,https://github.com/mcountryman/simd-adler32,Cargo metadata and local crate manifest,LICENSE.md
+cargo-resolved,simdutf8,0.1.5,MIT OR Apache-2.0,https://github.com/rusticstuff/simdutf8,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,slab,0.4.12,MIT,https://github.com/tokio-rs/slab,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,smallvec,1.16.6,MIT OR Apache-2.0,https://github.com/smallvec/smallvec,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,socket2,0.6.5,MIT OR Apache-2.0,https://github.com/rust-lang/socket2,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,sqlite-wasm-rs,0.5.5,MIT,https://github.com/Spxg/sqlite-wasm-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,stable_deref_trait,1.2.1,MIT OR Apache-2.0,https://github.com/storyyeller/stable_deref_trait,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,strum,0.27.2,MIT,https://github.com/Peternator7/strum,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,strum_macros,0.27.2,MIT,https://github.com/Peternator7/strum,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,subtle,2.6.1,BSD-3-Clause,https://github.com/dalek-cryptography/subtle,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,syn,2.0.119,MIT OR Apache-2.0,https://github.com/dtolnay/syn,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,syn,3.0.10,MIT OR Apache-2.0,https://github.com/dtolnay/syn,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,synstructure,0.14.0,MIT,https://github.com/mystor/synstructure,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tar,0.4.46,MIT OR Apache-2.0,https://github.com/composefs/tar-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,thiserror,2.0.21,MIT OR Apache-2.0,https://github.com/dtolnay/thiserror,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,thiserror-impl,2.0.21,MIT OR Apache-2.0,https://github.com/dtolnay/thiserror,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,time,0.3.55,MIT OR Apache-2.0,https://github.com/time-rs/time,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,time-core,0.1.9,MIT OR Apache-2.0,https://github.com/time-rs/time,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,time-macros,0.2.32,MIT OR Apache-2.0,https://github.com/time-rs/time,Cargo metadata and local crate manifest,LICENSE-Apache | LICENSE-MIT
+cargo-resolved,tiny-keccak,2.0.2,CC0-1.0,,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tinystr,0.8.5,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tokio,1.54.1,MIT,https://github.com/tokio-rs/tokio,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tokio-macros,2.7.2,MIT,https://github.com/tokio-rs/tokio,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tokio-util,0.7.20,MIT,https://github.com/tokio-rs/tokio,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tracing,0.1.44,MIT,https://github.com/tokio-rs/tracing,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tracing-attributes,0.1.31,MIT,https://github.com/tokio-rs/tracing,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,tracing-core,0.1.36,MIT,https://github.com/tokio-rs/tracing,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,typenum,1.20.1,MIT OR Apache-2.0,https://github.com/paholg/typenum,Cargo metadata and local crate manifest,LICENSE | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,ua-parser,0.2.2,Apache-2.0,https://github.com/ua-parser/uap-rust/,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,unicode-ident,1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0,https://github.com/dtolnay/unicode-ident,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT | LICENSE-UNICODE
+cargo-resolved,unicode-segmentation,1.13.3,MIT OR Apache-2.0,https://github.com/unicode-rs/unicode-segmentation,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,unicode-width,0.2.3,MIT OR Apache-2.0,https://github.com/unicode-rs/unicode-width,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,unicode-xid,0.2.6,MIT OR Apache-2.0,https://github.com/unicode-rs/unicode-xid,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,unsafe-libyaml,0.2.11,MIT,https://github.com/dtolnay/unsafe-libyaml,Cargo metadata and local crate manifest,LICENSE-MIT
+cargo-resolved,url,2.5.9,MIT OR Apache-2.0,https://github.com/servo/rust-url,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,utf8_iter,1.1.0,Apache-2.0 OR MIT,https://github.com/hsivonen/utf8_iter,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,utf_types,1.0.0,Apache-2.0 OR MIT,https://github.com/hsivonen/utf_types,Cargo metadata and local crate manifest,COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,uuid,1.29.3,Apache-2.0 OR MIT,https://github.com/uuid-rs/uuid,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,vcpkg,0.2.15,MIT/Apache-2.0,https://github.com/mcgoo/vcpkg-rs,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,version_check,0.9.5,MIT/Apache-2.0,https://github.com/SergioBenitez/version_check,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,wasi,0.11.1+wasi-snapshot-preview1,Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT,https://github.com/bytecodealliance/wasi,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-Apache-2.0_WITH_LLVM-exception | LICENSE-MIT
+cargo-resolved,wasm-bindgen,0.2.130,MIT OR Apache-2.0,https://github.com/wasm-bindgen/wasm-bindgen,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,wasm-bindgen-macro,0.2.130,MIT OR Apache-2.0,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,wasm-bindgen-macro-support,0.2.130,MIT OR Apache-2.0,https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,wasm-bindgen-shared,0.2.130,MIT OR Apache-2.0,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,windows-core,0.62.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-implement,0.60.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-interface,0.59.3,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-link,0.2.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-result,0.4.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-strings,0.5.1,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,windows-sys,0.61.2,MIT OR Apache-2.0,https://github.com/microsoft/windows-rs,Cargo metadata and local crate manifest,license-apache-2.0 | license-mit
+cargo-resolved,writeable,0.6.4,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,xattr,1.7.0,MIT OR Apache-2.0,https://github.com/Stebalien/xattr,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,yoke,0.8.4,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,yoke-derive,0.8.4,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zerocopy,0.8.64,BSD-2-Clause OR Apache-2.0 OR MIT,https://github.com/google/zerocopy,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-BSD | LICENSE-MIT
+cargo-resolved,zerocopy-derive,0.8.64,BSD-2-Clause OR Apache-2.0 OR MIT,https://github.com/google/zerocopy,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-BSD | LICENSE-MIT
+cargo-resolved,zerofrom,0.1.8,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zerofrom-derive,0.1.8,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zerotrie,0.2.5,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zerovec,0.11.9,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zerovec-derive,0.11.7,Unicode-3.0,https://github.com/unicode-org/icu4x,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zlib-rs,0.6.8,Zlib,https://github.com/trifectatechfoundation/zlib-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zmij,1.0.23,MIT,https://github.com/dtolnay/zmij,Cargo metadata and local crate manifest,LICENSE-MIT
+cargo-resolved,zstd,0.14.4,BSD-3-Clause,https://github.com/gyscos/zstd-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zstd-safe,8.3.0,BSD-3-Clause,https://github.com/gyscos/zstd-rs,Cargo metadata and local crate manifest,LICENSE
+cargo-resolved,zstd-sys,2.1.3+zstd.1.5.7,BSD-3-Clause AND BSD-2-Clause,https://github.com/gyscos/zstd-rs,Cargo metadata and local crate manifest,LICENSE | LICENSE.BSD-2-Clause | LICENSE.BSD-3-Clause
+installed-pnpm,@babel/code-frame,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/compat-data,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/core,7.29.13,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/generator,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-compilation-targets,7.29.13,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-globals,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-module-imports,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-module-transforms,7.29.14,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-plugin-utils,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-string-parser,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-validator-identifier,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helper-validator-option,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/helpers,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/parser,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/plugin-transform-react-jsx-self,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/plugin-transform-react-jsx-source,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/template,7.29.7,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/traverse,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@babel/types,7.29.15,MIT,https://github.com/babel/babel.git,installed package.json,LICENSE
+installed-pnpm,@esbuild/darwin-arm64,0.28.2,MIT,git+https://github.com/evanw/esbuild.git,installed package.json,
+installed-pnpm,@fontsource-variable/instrument-sans,5.3.0,OFL-1.1,git+https://github.com/fontsource/font-files.git,installed package.json,LICENSE
+installed-pnpm,@fontsource-variable/plus-jakarta-sans,5.3.0,OFL-1.1,git+https://github.com/fontsource/font-files.git,installed package.json,LICENSE
+installed-pnpm,@jridgewell/gen-mapping,0.3.13,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed package.json,LICENSE
+installed-pnpm,@jridgewell/remapping,2.3.5,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed package.json,LICENSE
+installed-pnpm,@jridgewell/resolve-uri,3.1.3,MIT,https://github.com/jridgewell/resolve-uri,installed package.json,LICENSE
+installed-pnpm,@jridgewell/sourcemap-codec,1.6.0,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed package.json,LICENSE
+installed-pnpm,@jridgewell/trace-mapping,0.3.31,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed package.json,LICENSE
+installed-pnpm,@radix-ui/react-compose-refs,1.1.5,MIT,git+https://github.com/radix-ui/primitives.git,installed package.json,LICENSE
+installed-pnpm,@radix-ui/react-slot,1.5.0,MIT,git+https://github.com/radix-ui/primitives.git,installed package.json,LICENSE
+installed-pnpm,@reduxjs/toolkit,2.15.0,MIT,git+https://github.com/reduxjs/redux-toolkit.git,installed package.json,LICENSE
+installed-pnpm,lucide-react,1.73.0,ISC,https://github.com/lucide-icons/lucide,installed package.json,LICENSE
+installed-pnpm,@rolldown/pluginutils,1.0.0-rc.3,MIT,git+https://github.com/rolldown/rolldown.git,installed package.json,LICENSE
+installed-pnpm,@rollup/rollup-darwin-arm64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,installed package.json,
+installed-pnpm,@standard-schema/spec,1.1.0,MIT,https://github.com/standard-schema/standard-schema,installed package.json,LICENSE
+installed-pnpm,@standard-schema/utils,0.3.0,MIT,https://github.com/standard-schema/standard-schema,installed package.json,LICENSE
+installed-pnpm,@tailwindcss/node,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed package.json,LICENSE
+installed-pnpm,@tailwindcss/oxide,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed package.json,LICENSE
+installed-pnpm,@tailwindcss/oxide-darwin-arm64,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed package.json,LICENSE
+installed-pnpm,@tailwindcss/oxide-wasm32-wasi,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed package.json,
+installed-pnpm,@tailwindcss/vite,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed package.json,LICENSE
+installed-pnpm,@tanstack/query-core,5.108.4,MIT,git+https://github.com/TanStack/query.git,installed package.json,LICENSE
+installed-pnpm,@tanstack/react-query,5.108.4,MIT,git+https://github.com/TanStack/query.git,installed package.json,LICENSE
+installed-pnpm,@types/babel__core,7.20.5,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/babel__generator,7.27.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/babel__template,7.4.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/babel__traverse,7.28.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-array,3.2.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-color,3.1.3,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-ease,3.0.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-interpolate,3.0.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-path,3.1.1,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-scale,4.0.9,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-shape,3.2.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-time,3.0.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/d3-timer,3.0.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/estree,1.0.10,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/node,24.19.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/react,19.3.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/react-dom,19.3.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@types/use-sync-external-store,0.0.6,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed package.json,LICENSE
+installed-pnpm,@vitejs/plugin-react,5.2.0,MIT,git+https://github.com/vitejs/vite-plugin-react.git,installed package.json,LICENSE
+installed-pnpm,baseline-browser-mapping,2.11.39,Apache-2.0,git+https://github.com/web-platform-dx/baseline-browser-mapping.git,installed package.json,LICENSE.txt
+installed-pnpm,browserslist,4.29.6,MIT,browserslist/browserslist,installed package.json,LICENSE
+installed-pnpm,caniuse-lite,1.0.30001827,CC-BY-4.0,browserslist/caniuse-lite,installed package.json,LICENSE
+installed-pnpm,clsx,2.1.1,MIT,lukeed/clsx,installed package.json,license
+installed-pnpm,convert-source-map,2.0.0,MIT,git://github.com/thlorenz/convert-source-map.git,installed package.json,LICENSE
+installed-pnpm,csstype,3.2.4,MIT,https://github.com/frenic/csstype,installed package.json,LICENSE
+installed-pnpm,d3-array,3.2.5,ISC,https://github.com/d3/d3-array.git,installed package.json,LICENSE
+installed-pnpm,d3-color,3.1.1,ISC,https://github.com/d3/d3-color.git,installed package.json,LICENSE
+installed-pnpm,d3-ease,3.0.2,BSD-3-Clause,https://github.com/d3/d3-ease.git,installed package.json,LICENSE
+installed-pnpm,d3-format,3.1.3,ISC,https://github.com/d3/d3-format.git,installed package.json,LICENSE
+installed-pnpm,d3-interpolate,3.0.2,ISC,https://github.com/d3/d3-interpolate.git,installed package.json,LICENSE
+installed-pnpm,d3-path,3.1.1,ISC,https://github.com/d3/d3-path.git,installed package.json,LICENSE
+installed-pnpm,d3-scale,4.0.3,ISC,https://github.com/d3/d3-scale.git,installed package.json,LICENSE
+installed-pnpm,d3-shape,3.2.1,ISC,https://github.com/d3/d3-shape.git,installed package.json,LICENSE
+installed-pnpm,d3-time,3.1.1,ISC,https://github.com/d3/d3-time.git,installed package.json,LICENSE
+installed-pnpm,d3-time-format,4.1.1,ISC,https://github.com/d3/d3-time-format.git,installed package.json,LICENSE
+installed-pnpm,d3-timer,3.0.2,ISC,https://github.com/d3/d3-timer.git,installed package.json,LICENSE
+installed-pnpm,debug,4.4.3,MIT,git://github.com/debug-js/debug.git,installed package.json,LICENSE
+installed-pnpm,decimal.js-light,2.5.1,MIT,https://github.com/MikeMcl/decimal.js-light.git,installed package.json,LICENCE.md
+installed-pnpm,detect-libc,2.1.2,Apache-2.0,git://github.com/lovell/detect-libc.git,installed package.json,LICENSE
+installed-pnpm,electron-to-chromium,1.5.492,ISC,git+https://github.com/Kilian/electron-to-chromium.git,installed package.json,LICENSE
+installed-pnpm,enhanced-resolve,5.27.0,MIT,git+https://github.com/webpack/enhanced-resolve.git,installed package.json,LICENSE
+installed-pnpm,es-toolkit,1.53.2,MIT,https://github.com/toss/es-toolkit.git,installed package.json,LICENSE | NOTICE
+installed-pnpm,esbuild,0.28.2,MIT,git+https://github.com/evanw/esbuild.git,installed package.json,LICENSE.md
+installed-pnpm,escalade,3.2.0,MIT,lukeed/escalade,installed package.json,license
+installed-pnpm,eventemitter3,5.0.4,MIT,git://github.com/primus/eventemitter3.git,installed package.json,LICENSE
+installed-pnpm,fdir,6.5.0,MIT,git+https://github.com/thecodrr/fdir.git,installed package.json,LICENSE
+installed-pnpm,fsevents,2.3.3,MIT,https://github.com/fsevents/fsevents.git,installed package.json,LICENSE
+installed-pnpm,gensync,1.0.0-beta.2,MIT,https://github.com/loganfsmyth/gensync.git,installed package.json,LICENSE
+installed-pnpm,graceful-fs,4.2.12,BlueOak-1.0.0,https://github.com/isaacs/node-graceful-fs,installed package.json,LICENSE.md
+installed-pnpm,immer,11.2.10,MIT,https://github.com/immerjs/immer.git,installed package.json,LICENSE
+installed-pnpm,internmap,2.0.3,ISC,https://github.com/mbostock/internmap.git,installed package.json,LICENSE
+installed-pnpm,jiti,2.7.0,MIT,unjs/jiti,installed package.json,LICENSE
+installed-pnpm,js-tokens,4.0.0,MIT,lydell/js-tokens,installed package.json,LICENSE
+installed-pnpm,jsesc,3.1.0,MIT,https://github.com/mathiasbynens/jsesc.git,installed package.json,LICENSE-MIT.txt
+installed-pnpm,json5,2.2.3,MIT,git+https://github.com/json5/json5.git,installed package.json,LICENSE.md
+installed-pnpm,lightningcss,1.33.0,MPL-2.0,https://github.com/parcel-bundler/lightningcss.git,installed package.json,LICENSE
+installed-pnpm,lightningcss-darwin-arm64,1.33.0,MPL-2.0,https://github.com/parcel-bundler/lightningcss.git,installed package.json,LICENSE
+installed-pnpm,lru-cache,5.1.1,ISC,git://github.com/isaacs/node-lru-cache.git,installed package.json,LICENSE
+installed-pnpm,magic-string,1.4.5,MIT,git+https://github.com/Rich-Harris/magic-string.git,installed package.json,LICENSE
+installed-pnpm,ms,2.1.3,MIT,vercel/ms,installed package.json,license.md
+installed-pnpm,nanoid,3.3.20,MIT,ai/nanoid,installed package.json,LICENSE
+installed-pnpm,node-releases,2.0.65,MIT,https://github.com/chicoxyzzy/node-releases.git,installed package.json,LICENSE
+installed-pnpm,picocolors,1.1.1,ISC,alexeyraspopov/picocolors,installed package.json,LICENSE
+installed-pnpm,picomatch,4.0.7,MIT,micromatch/picomatch,installed package.json,LICENSE
+installed-pnpm,postcss,8.5.33,MIT,postcss/postcss,installed package.json,LICENSE
+installed-pnpm,react,19.3.1,MIT,https://github.com/react/react.git,installed package.json,LICENSE
+installed-pnpm,react-dom,19.3.1,MIT,https://github.com/react/react.git,installed package.json,LICENSE
+installed-pnpm,react-is,19.3.1,MIT,https://github.com/react/react.git,installed package.json,LICENSE
+installed-pnpm,react-redux,9.3.1,MIT,github:reduxjs/react-redux,installed package.json,LICENSE.md
+installed-pnpm,react-refresh,0.18.0,MIT,https://github.com/facebook/react.git,installed package.json,LICENSE
+installed-pnpm,recharts,3.11.1,MIT,git+https://github.com/recharts/recharts.git,installed package.json,LICENSE
+installed-pnpm,redux,5.0.1,MIT,github:reduxjs/redux,installed package.json,LICENSE.md
+installed-pnpm,redux-thunk,3.1.0,MIT,github:reduxjs/redux-thunk,installed package.json,LICENSE.md
+installed-pnpm,reselect,5.2.0,MIT,https://github.com/reduxjs/reselect.git,installed package.json,LICENSE
+installed-pnpm,rollup,4.68.8,MIT,git+https://github.com/rollup/rollup.git,installed package.json,LICENSE.md
+installed-pnpm,scheduler,0.28.0,MIT,https://github.com/react/react.git,installed package.json,LICENSE
+installed-pnpm,semver,6.3.2,ISC,git+https://github.com/npm/node-semver.git,installed package.json,LICENSE
+installed-pnpm,source-map-js,1.2.4,BSD-3-Clause,7rulnik/source-map-js,installed package.json,LICENSE
+installed-pnpm,tailwind-merge,3.7.1,MIT,https://github.com/dcastil/tailwind-merge.git,installed package.json,LICENSE.md
+installed-pnpm,tailwind-variants,3.3.1,MIT,https://github.com/heroui-inc/tailwind-variants,installed package.json,LICENSE
+installed-pnpm,tailwindcss,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed package.json,LICENSE
+installed-pnpm,tapable,2.3.4,MIT,http://github.com/webpack/tapable.git,installed package.json,LICENSE
+installed-pnpm,tiny-invariant,1.3.3,MIT,https://github.com/alexreardon/tiny-invariant.git,installed package.json,LICENSE
+installed-pnpm,tinyglobby,0.2.17,MIT,git+https://github.com/SuperchupuDev/tinyglobby.git,installed package.json,LICENSE
+installed-pnpm,typescript,5.9.3,Apache-2.0,https://github.com/microsoft/TypeScript.git,installed package.json,LICENSE.txt
+installed-pnpm,undici-types,7.24.6,MIT,git+https://github.com/nodejs/undici.git,installed package.json,LICENSE
+installed-pnpm,update-browserslist-db,1.4.0,MIT,browserslist/update-db,installed package.json,LICENSE
+installed-pnpm,use-sync-external-store,1.7.0,MIT,https://github.com/react/react.git,installed package.json,LICENSE
+installed-pnpm,victory-vendor,37.4.1,MIT AND ISC AND BSD-3-Clause,https://github.com/FormidableLabs/victory,installed package.json,LICENSE.txt
+installed-pnpm,vite,7.3.8,MIT,git+https://github.com/vitejs/vite.git,installed package.json,LICENSE.md
+installed-pnpm,yallist,3.1.1,ISC,git+https://github.com/isaacs/yallist.git,installed package.json,LICENSE
+installed-pnpm,zod,4.6.7,MIT,git+https://github.com/colinhacks/zod.git,installed package.json,LICENSE
+npm-lock,@babel/code-frame,7.29.7,MIT,https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/compat-data,7.29.7,MIT,https://registry.npmjs.org/@babel/compat-data/-/compat-data-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/core,7.29.13,MIT,https://registry.npmjs.org/@babel/core/-/core-7.29.13.tgz,web/package-lock.json,
+npm-lock,@babel/generator,7.29.14,MIT,https://registry.npmjs.org/@babel/generator/-/generator-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/helper-compilation-targets,7.29.13,MIT,https://registry.npmjs.org/@babel/helper-compilation-targets/-/helper-compilation-targets-7.29.13.tgz,web/package-lock.json,
+npm-lock,@babel/helper-globals,7.29.7,MIT,https://registry.npmjs.org/@babel/helper-globals/-/helper-globals-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/helper-module-imports,7.29.7,MIT,https://registry.npmjs.org/@babel/helper-module-imports/-/helper-module-imports-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/helper-module-transforms,7.29.14,MIT,https://registry.npmjs.org/@babel/helper-module-transforms/-/helper-module-transforms-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/helper-plugin-utils,7.29.7,MIT,https://registry.npmjs.org/@babel/helper-plugin-utils/-/helper-plugin-utils-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/helper-string-parser,7.29.14,MIT,https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/helper-validator-identifier,7.29.7,MIT,https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/helper-validator-option,7.29.7,MIT,https://registry.npmjs.org/@babel/helper-validator-option/-/helper-validator-option-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/helpers,7.29.14,MIT,https://registry.npmjs.org/@babel/helpers/-/helpers-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/parser,7.29.14,MIT,https://registry.npmjs.org/@babel/parser/-/parser-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/plugin-transform-react-jsx-self,7.29.7,MIT,https://registry.npmjs.org/@babel/plugin-transform-react-jsx-self/-/plugin-transform-react-jsx-self-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/plugin-transform-react-jsx-source,7.29.7,MIT,https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/template,7.29.7,MIT,https://registry.npmjs.org/@babel/template/-/template-7.29.7.tgz,web/package-lock.json,
+npm-lock,@babel/traverse,7.29.14,MIT,https://registry.npmjs.org/@babel/traverse/-/traverse-7.29.14.tgz,web/package-lock.json,
+npm-lock,@babel/types,7.29.14,MIT,https://registry.npmjs.org/@babel/types/-/types-7.29.14.tgz,web/package-lock.json,
+npm-lock,@emnapi/core,1.11.3,MIT,,web/package-lock.json,
+npm-lock,@emnapi/runtime,1.11.3,MIT,,web/package-lock.json,
+npm-lock,@emnapi/wasi-threads,1.2.3,MIT,,web/package-lock.json,
+npm-lock,@esbuild/aix-ppc64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/android-arm,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/android-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/android-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/darwin-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/darwin-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/freebsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/freebsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-arm,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-ia32,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-loong64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-mips64el,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-ppc64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-riscv64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-s390x,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/linux-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/netbsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/netbsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/openbsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/openbsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/openharmony-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/sunos-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/win32-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/win32-ia32,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.28.2.tgz,web/package-lock.json,
+npm-lock,@esbuild/win32-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz,web/package-lock.json,
+npm-lock,@fontsource-variable/instrument-sans,5.3.0,OFL-1.1,https://registry.npmjs.org/@fontsource-variable/instrument-sans/-/instrument-sans-5.3.0.tgz,web/package-lock.json,
+npm-lock,@jridgewell/gen-mapping,0.3.13,MIT,https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz,web/package-lock.json,
+npm-lock,@jridgewell/remapping,2.3.5,MIT,https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz,web/package-lock.json,
+npm-lock,@jridgewell/resolve-uri,3.1.3,MIT,https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz,web/package-lock.json,
+npm-lock,@jridgewell/sourcemap-codec,1.6.0,MIT,https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz,web/package-lock.json,
+npm-lock,@jridgewell/trace-mapping,0.3.31,MIT,https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz,web/package-lock.json,
+npm-lock,@napi-rs/wasm-runtime,1.2.2,MIT,,web/package-lock.json,
+npm-lock,@radix-ui/react-compose-refs,1.1.5,MIT,https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz,web/package-lock.json,
+npm-lock,@radix-ui/react-slot,1.5.0,MIT,https://registry.npmjs.org/@radix-ui/react-slot/-/react-slot-1.5.0.tgz,web/package-lock.json,
+npm-lock,@reduxjs/toolkit,2.14.0,MIT,https://registry.npmjs.org/@reduxjs/toolkit/-/toolkit-2.14.0.tgz,web/package-lock.json,
+npm-lock,lucide-react,1.73.0,ISC,https://github.com/lucide-icons/lucide,web/package-lock.json,LICENSE
+npm-lock,@rolldown/pluginutils,1.0.0-rc.3,MIT,https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.0-rc.3.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-android-arm-eabi,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-android-arm64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-android-x64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-android-x64/-/rollup-android-x64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-darwin-arm64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-darwin-arm64/-/rollup-darwin-arm64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-darwin-x64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-freebsd-arm64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-freebsd-x64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-arm-gnueabihf,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-arm-musleabihf,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-arm64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-arm64-musl,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-loong64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-loong64-musl,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/-/rollup-linux-loong64-musl-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-ppc64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-ppc64-musl,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/-/rollup-linux-ppc64-musl-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-riscv64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-riscv64-musl,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-s390x-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-x64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-linux-x64-musl,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-openbsd-x64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-openbsd-x64/-/rollup-openbsd-x64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-openharmony-arm64,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-win32-arm64-msvc,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-win32-ia32-msvc,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-win32-x64-gnu,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.68.4.tgz,web/package-lock.json,
+npm-lock,@rollup/rollup-win32-x64-msvc,4.68.4,MIT,https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.68.4.tgz,web/package-lock.json,
+npm-lock,@standard-schema/spec,1.1.0,MIT,https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz,web/package-lock.json,
+npm-lock,@standard-schema/utils,0.3.0,MIT,https://registry.npmjs.org/@standard-schema/utils/-/utils-0.3.0.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/node,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/node/-/node-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide/-/oxide-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-android-arm64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-android-arm64/-/oxide-android-arm64-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-darwin-arm64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-darwin-arm64/-/oxide-darwin-arm64-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-darwin-x64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-darwin-x64/-/oxide-darwin-x64-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-freebsd-x64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-freebsd-x64/-/oxide-freebsd-x64-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-linux-arm-gnueabihf,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm-gnueabihf/-/oxide-linux-arm-gnueabihf-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-linux-arm64-gnu,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-gnu/-/oxide-linux-arm64-gnu-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-linux-arm64-musl,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-musl/-/oxide-linux-arm64-musl-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-linux-x64-gnu,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-gnu/-/oxide-linux-x64-gnu-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-linux-x64-musl,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-musl/-/oxide-linux-x64-musl-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-wasm32-wasi,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/-/oxide-wasm32-wasi-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-win32-arm64-msvc,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-win32-arm64-msvc/-/oxide-win32-arm64-msvc-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/oxide-win32-x64-msvc,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-win32-x64-msvc/-/oxide-win32-x64-msvc-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tailwindcss/vite,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/vite/-/vite-4.3.5.tgz,web/package-lock.json,
+npm-lock,@tanstack/query-core,5.107.1,MIT,https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.107.1.tgz,web/package-lock.json,
+npm-lock,@tanstack/react-query,5.107.1,MIT,https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.107.1.tgz,web/package-lock.json,
+npm-lock,@tybys/wasm-util,0.10.3,MIT,,web/package-lock.json,
+npm-lock,@types/babel__core,7.20.5,MIT,https://registry.npmjs.org/@types/babel__core/-/babel__core-7.20.5.tgz,web/package-lock.json,
+npm-lock,@types/babel__generator,7.27.0,MIT,https://registry.npmjs.org/@types/babel__generator/-/babel__generator-7.27.0.tgz,web/package-lock.json,
+npm-lock,@types/babel__template,7.4.4,MIT,https://registry.npmjs.org/@types/babel__template/-/babel__template-7.4.4.tgz,web/package-lock.json,
+npm-lock,@types/babel__traverse,7.28.0,MIT,https://registry.npmjs.org/@types/babel__traverse/-/babel__traverse-7.28.0.tgz,web/package-lock.json,
+npm-lock,@types/d3-array,3.2.2,MIT,https://registry.npmjs.org/@types/d3-array/-/d3-array-3.2.2.tgz,web/package-lock.json,
+npm-lock,@types/d3-color,3.1.3,MIT,https://registry.npmjs.org/@types/d3-color/-/d3-color-3.1.3.tgz,web/package-lock.json,
+npm-lock,@types/d3-ease,3.0.2,MIT,https://registry.npmjs.org/@types/d3-ease/-/d3-ease-3.0.2.tgz,web/package-lock.json,
+npm-lock,@types/d3-interpolate,3.0.4,MIT,https://registry.npmjs.org/@types/d3-interpolate/-/d3-interpolate-3.0.4.tgz,web/package-lock.json,
+npm-lock,@types/d3-path,3.1.1,MIT,https://registry.npmjs.org/@types/d3-path/-/d3-path-3.1.1.tgz,web/package-lock.json,
+npm-lock,@types/d3-scale,4.0.9,MIT,https://registry.npmjs.org/@types/d3-scale/-/d3-scale-4.0.9.tgz,web/package-lock.json,
+npm-lock,@types/d3-shape,3.2.0,MIT,https://registry.npmjs.org/@types/d3-shape/-/d3-shape-3.2.0.tgz,web/package-lock.json,
+npm-lock,@types/d3-time,3.0.4,MIT,https://registry.npmjs.org/@types/d3-time/-/d3-time-3.0.4.tgz,web/package-lock.json,
+npm-lock,@types/d3-timer,3.0.2,MIT,https://registry.npmjs.org/@types/d3-timer/-/d3-timer-3.0.2.tgz,web/package-lock.json,
+npm-lock,@types/estree,1.0.10,MIT,https://registry.npmjs.org/@types/estree/-/estree-1.0.10.tgz,web/package-lock.json,
+npm-lock,@types/node,24.19.2,MIT,https://registry.npmjs.org/@types/node/-/node-24.19.2.tgz,web/package-lock.json,
+npm-lock,@types/react,19.3.0,MIT,https://registry.npmjs.org/@types/react/-/react-19.3.0.tgz,web/package-lock.json,
+npm-lock,@types/react-dom,19.3.0,MIT,https://registry.npmjs.org/@types/react-dom/-/react-dom-19.3.0.tgz,web/package-lock.json,
+npm-lock,@types/use-sync-external-store,0.0.6,MIT,https://registry.npmjs.org/@types/use-sync-external-store/-/use-sync-external-store-0.0.6.tgz,web/package-lock.json,
+npm-lock,@vitejs/plugin-react,5.2.0,MIT,https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-5.2.0.tgz,web/package-lock.json,
+npm-lock,baseline-browser-mapping,2.11.37,Apache-2.0,https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.37.tgz,web/package-lock.json,
+npm-lock,browserslist,4.29.6,MIT,https://registry.npmjs.org/browserslist/-/browserslist-4.29.6.tgz,web/package-lock.json,
+npm-lock,caniuse-lite,1.0.30001826,CC-BY-4.0,https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001826.tgz,web/package-lock.json,
+npm-lock,clsx,2.1.1,MIT,https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz,web/package-lock.json,
+npm-lock,convert-source-map,2.0.0,MIT,https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz,web/package-lock.json,
+npm-lock,csstype,3.2.3,MIT,https://registry.npmjs.org/csstype/-/csstype-3.2.3.tgz,web/package-lock.json,
+npm-lock,d3-array,3.2.5,ISC,https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz,web/package-lock.json,
+npm-lock,d3-color,3.1.1,ISC,https://registry.npmjs.org/d3-color/-/d3-color-3.1.1.tgz,web/package-lock.json,
+npm-lock,d3-ease,3.0.2,BSD-3-Clause,https://registry.npmjs.org/d3-ease/-/d3-ease-3.0.2.tgz,web/package-lock.json,
+npm-lock,d3-format,3.1.3,ISC,https://registry.npmjs.org/d3-format/-/d3-format-3.1.3.tgz,web/package-lock.json,
+npm-lock,d3-interpolate,3.0.2,ISC,https://registry.npmjs.org/d3-interpolate/-/d3-interpolate-3.0.2.tgz,web/package-lock.json,
+npm-lock,d3-path,3.1.1,ISC,https://registry.npmjs.org/d3-path/-/d3-path-3.1.1.tgz,web/package-lock.json,
+npm-lock,d3-scale,4.0.3,ISC,https://registry.npmjs.org/d3-scale/-/d3-scale-4.0.3.tgz,web/package-lock.json,
+npm-lock,d3-shape,3.2.1,ISC,https://registry.npmjs.org/d3-shape/-/d3-shape-3.2.1.tgz,web/package-lock.json,
+npm-lock,d3-time,3.1.1,ISC,https://registry.npmjs.org/d3-time/-/d3-time-3.1.1.tgz,web/package-lock.json,
+npm-lock,d3-time-format,4.1.1,ISC,https://registry.npmjs.org/d3-time-format/-/d3-time-format-4.1.1.tgz,web/package-lock.json,
+npm-lock,d3-timer,3.0.2,ISC,https://registry.npmjs.org/d3-timer/-/d3-timer-3.0.2.tgz,web/package-lock.json,
+npm-lock,debug,4.4.3,MIT,https://registry.npmjs.org/debug/-/debug-4.4.3.tgz,web/package-lock.json,
+npm-lock,decimal.js-light,2.5.1,MIT,https://registry.npmjs.org/decimal.js-light/-/decimal.js-light-2.5.1.tgz,web/package-lock.json,
+npm-lock,detect-libc,2.1.2,Apache-2.0,https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz,web/package-lock.json,
+npm-lock,electron-to-chromium,1.5.486,ISC,https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.486.tgz,web/package-lock.json,
+npm-lock,enhanced-resolve,5.27.0,MIT,https://registry.npmjs.org/enhanced-resolve/-/enhanced-resolve-5.27.0.tgz,web/package-lock.json,
+npm-lock,es-toolkit,1.53.2,MIT,https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.53.2.tgz,web/package-lock.json,
+npm-lock,esbuild,0.28.2,MIT,https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz,web/package-lock.json,
+npm-lock,escalade,3.2.0,MIT,https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz,web/package-lock.json,
+npm-lock,eventemitter3,5.0.4,MIT,https://registry.npmjs.org/eventemitter3/-/eventemitter3-5.0.4.tgz,web/package-lock.json,
+npm-lock,fdir,6.5.0,MIT,https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz,web/package-lock.json,
+npm-lock,fsevents,2.3.3,MIT,https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz,web/package-lock.json,
+npm-lock,gensync,1.0.0-beta.2,MIT,https://registry.npmjs.org/gensync/-/gensync-1.0.0-beta.2.tgz,web/package-lock.json,
+npm-lock,graceful-fs,4.2.12,BlueOak-1.0.0,https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz,web/package-lock.json,
+npm-lock,immer,11.2.10,MIT,https://registry.npmjs.org/immer/-/immer-11.2.10.tgz,web/package-lock.json,
+npm-lock,internmap,2.0.3,ISC,https://registry.npmjs.org/internmap/-/internmap-2.0.3.tgz,web/package-lock.json,
+npm-lock,jiti,2.7.0,MIT,https://registry.npmjs.org/jiti/-/jiti-2.7.0.tgz,web/package-lock.json,
+npm-lock,js-tokens,4.0.0,MIT,https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz,web/package-lock.json,
+npm-lock,jsesc,3.1.0,MIT,https://registry.npmjs.org/jsesc/-/jsesc-3.1.0.tgz,web/package-lock.json,
+npm-lock,json5,2.2.3,MIT,https://registry.npmjs.org/json5/-/json5-2.2.3.tgz,web/package-lock.json,
+npm-lock,lightningcss,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-android-arm64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-darwin-arm64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-darwin-x64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-freebsd-x64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-linux-arm-gnueabihf,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-linux-arm64-gnu,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-linux-arm64-musl,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm64-musl/-/lightningcss-linux-arm64-musl-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-linux-x64-gnu,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-linux-x64-musl,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-win32-arm64-msvc,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.33.0.tgz,web/package-lock.json,
+npm-lock,lightningcss-win32-x64-msvc,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.33.0.tgz,web/package-lock.json,
+npm-lock,lru-cache,5.1.1,ISC,https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz,web/package-lock.json,
+npm-lock,magic-string,1.4.5,MIT,https://registry.npmjs.org/magic-string/-/magic-string-1.4.5.tgz,web/package-lock.json,
+npm-lock,ms,2.1.3,MIT,https://registry.npmjs.org/ms/-/ms-2.1.3.tgz,web/package-lock.json,
+npm-lock,nanoid,3.3.20,MIT,https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz,web/package-lock.json,
+npm-lock,node-releases,2.0.64,MIT,https://registry.npmjs.org/node-releases/-/node-releases-2.0.64.tgz,web/package-lock.json,
+npm-lock,picocolors,1.1.1,ISC,https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz,web/package-lock.json,
+npm-lock,picomatch,4.0.7,MIT,https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz,web/package-lock.json,
+npm-lock,postcss,8.5.33,MIT,https://registry.npmjs.org/postcss/-/postcss-8.5.33.tgz,web/package-lock.json,
+npm-lock,react,19.3.1,MIT,https://registry.npmjs.org/react/-/react-19.3.1.tgz,web/package-lock.json,
+npm-lock,react-dom,19.3.1,MIT,https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz,web/package-lock.json,
+npm-lock,react-is,19.3.1,MIT,https://registry.npmjs.org/react-is/-/react-is-19.3.1.tgz,web/package-lock.json,
+npm-lock,react-redux,9.3.1,MIT,https://registry.npmjs.org/react-redux/-/react-redux-9.3.1.tgz,web/package-lock.json,
+npm-lock,react-refresh,0.18.0,MIT,https://registry.npmjs.org/react-refresh/-/react-refresh-0.18.0.tgz,web/package-lock.json,
+npm-lock,recharts,3.10.1,MIT,https://registry.npmjs.org/recharts/-/recharts-3.10.1.tgz,web/package-lock.json,
+npm-lock,redux,5.0.1,MIT,https://registry.npmjs.org/redux/-/redux-5.0.1.tgz,web/package-lock.json,
+npm-lock,redux-thunk,3.1.0,MIT,https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz,web/package-lock.json,
+npm-lock,reselect,5.2.0,MIT,https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz,web/package-lock.json,
+npm-lock,rollup,4.68.4,MIT,https://registry.npmjs.org/rollup/-/rollup-4.68.4.tgz,web/package-lock.json,
+npm-lock,scheduler,0.28.0,MIT,https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz,web/package-lock.json,
+npm-lock,semver,6.3.2,ISC,https://registry.npmjs.org/semver/-/semver-6.3.2.tgz,web/package-lock.json,
+npm-lock,source-map-js,1.2.2,BSD-3-Clause,https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.2.tgz,web/package-lock.json,
+npm-lock,tailwind-merge,3.7.0,MIT,https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.0.tgz,web/package-lock.json,
+npm-lock,tailwind-variants,3.3.1,MIT,https://registry.npmjs.org/tailwind-variants/-/tailwind-variants-3.3.1.tgz,web/package-lock.json,
+npm-lock,tailwindcss,4.3.5,MIT,https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.5.tgz,web/package-lock.json,
+npm-lock,tapable,2.3.4,MIT,https://registry.npmjs.org/tapable/-/tapable-2.3.4.tgz,web/package-lock.json,
+npm-lock,tiny-invariant,1.3.3,MIT,https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz,web/package-lock.json,
+npm-lock,tinyglobby,0.2.17,MIT,https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz,web/package-lock.json,
+npm-lock,tslib,2.8.1,0BSD,,web/package-lock.json,
+npm-lock,typescript,5.9.3,Apache-2.0,https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz,web/package-lock.json,
+npm-lock,undici-types,7.24.6,MIT,https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz,web/package-lock.json,
+npm-lock,update-browserslist-db,1.4.0,MIT,https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz,web/package-lock.json,
+npm-lock,use-sync-external-store,1.7.0,MIT,https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz,web/package-lock.json,
+npm-lock,victory-vendor,37.4.1,MIT AND ISC AND BSD-3-Clause,https://registry.npmjs.org/victory-vendor/-/victory-vendor-37.4.1.tgz,web/package-lock.json,
+npm-lock,vite,7.3.8,MIT,https://registry.npmjs.org/vite/-/vite-7.3.8.tgz,web/package-lock.json,
+npm-lock,yallist,3.1.1,ISC,https://registry.npmjs.org/yallist/-/yallist-3.1.1.tgz,web/package-lock.json,
+npm-lock,zod,4.6.7,MIT,https://registry.npmjs.org/zod/-/zod-4.6.7.tgz,web/package-lock.json,
+pnpm-lock,@babel/code-frame,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/compat-data,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/core,7.29.13,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/generator,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-compilation-targets,7.29.13,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-globals,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-module-imports,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-module-transforms,7.29.14,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-plugin-utils,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-string-parser,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-validator-identifier,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helper-validator-option,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/helpers,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/parser,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/plugin-transform-react-jsx-self,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/plugin-transform-react-jsx-source,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/template,7.29.7,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/traverse,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@babel/types,7.29.15,MIT,https://github.com/babel/babel.git,installed/npm lock metadata,
+pnpm-lock,@esbuild/aix-ppc64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/android-arm,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/android-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/android-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/darwin-arm64,0.28.2,MIT,git+https://github.com/evanw/esbuild.git,installed/npm lock metadata,
+pnpm-lock,@esbuild/darwin-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/freebsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/freebsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-arm,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-ia32,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-loong64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-mips64el,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-ppc64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-riscv64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-s390x,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/linux-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/netbsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/netbsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/openbsd-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/openbsd-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/openharmony-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/sunos-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/win32-arm64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/win32-ia32,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@esbuild/win32-x64,0.28.2,MIT,https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz,installed/npm lock metadata,
+pnpm-lock,@fontsource-variable/instrument-sans,5.3.0,OFL-1.1,git+https://github.com/fontsource/font-files.git,installed/npm lock metadata,
+pnpm-lock,@jridgewell/gen-mapping,0.3.13,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed/npm lock metadata,
+pnpm-lock,@jridgewell/remapping,2.3.5,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed/npm lock metadata,
+pnpm-lock,@jridgewell/resolve-uri,3.1.3,MIT,https://github.com/jridgewell/resolve-uri,installed/npm lock metadata,
+pnpm-lock,@jridgewell/sourcemap-codec,1.6.0,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed/npm lock metadata,
+pnpm-lock,@jridgewell/trace-mapping,0.3.31,MIT,git+https://github.com/jridgewell/sourcemaps.git,installed/npm lock metadata,
+pnpm-lock,@radix-ui/react-compose-refs,1.1.5,MIT,git+https://github.com/radix-ui/primitives.git,installed/npm lock metadata,
+pnpm-lock,@radix-ui/react-slot,1.5.0,MIT,git+https://github.com/radix-ui/primitives.git,installed/npm lock metadata,
+pnpm-lock,@reduxjs/toolkit,2.15.0,MIT,git+https://github.com/reduxjs/redux-toolkit.git,installed/npm lock metadata,
+pnpm-lock,lucide-react,1.73.0,ISC,https://github.com/lucide-icons/lucide,installed/npm lock metadata,LICENSE
+pnpm-lock,@rolldown/pluginutils,1.0.0-rc.3,MIT,git+https://github.com/rolldown/rolldown.git,installed/npm lock metadata,
+pnpm-lock,@rollup/rollup-android-arm-eabi,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-android-arm64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-android-x64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-darwin-arm64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,installed/npm lock metadata,
+pnpm-lock,@rollup/rollup-darwin-x64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-freebsd-arm64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-freebsd-x64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-arm-gnueabihf,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-arm-musleabihf,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-arm64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-arm64-musl,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-loong64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-loong64-musl,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-ppc64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-ppc64-musl,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-riscv64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-riscv64-musl,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-s390x-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-x64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-linux-x64-musl,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-openbsd-x64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-openharmony-arm64,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-win32-arm64-msvc,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-win32-ia32-msvc,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-win32-x64-gnu,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@rollup/rollup-win32-x64-msvc,4.68.8,MIT,git+https://github.com/rollup/rollup.git,npm registry exact version metadata,
+pnpm-lock,@standard-schema/spec,1.1.0,MIT,https://github.com/standard-schema/standard-schema,installed/npm lock metadata,
+pnpm-lock,@standard-schema/utils,0.3.0,MIT,https://github.com/standard-schema/standard-schema,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/node,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-android-arm64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-android-arm64/-/oxide-android-arm64-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-darwin-arm64,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-darwin-x64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-darwin-x64/-/oxide-darwin-x64-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-freebsd-x64,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-freebsd-x64/-/oxide-freebsd-x64-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-linux-arm-gnueabihf,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm-gnueabihf/-/oxide-linux-arm-gnueabihf-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-linux-arm64-gnu,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-gnu/-/oxide-linux-arm64-gnu-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-linux-arm64-musl,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-musl/-/oxide-linux-arm64-musl-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-linux-x64-gnu,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-gnu/-/oxide-linux-x64-gnu-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-linux-x64-musl,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-linux-x64-musl/-/oxide-linux-x64-musl-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-wasm32-wasi,4.3.5,MIT,git+https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-win32-arm64-msvc,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-win32-arm64-msvc/-/oxide-win32-arm64-msvc-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/oxide-win32-x64-msvc,4.3.5,MIT,https://registry.npmjs.org/@tailwindcss/oxide-win32-x64-msvc/-/oxide-win32-x64-msvc-4.3.5.tgz,installed/npm lock metadata,
+pnpm-lock,@tailwindcss/vite,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,@tanstack/query-core,5.108.4,MIT,git+https://github.com/TanStack/query.git,installed/npm lock metadata,
+pnpm-lock,@tanstack/react-query,5.108.4,MIT,git+https://github.com/TanStack/query.git,installed/npm lock metadata,
+pnpm-lock,@types/babel__core,7.20.5,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/babel__generator,7.27.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/babel__template,7.4.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/babel__traverse,7.28.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-array,3.2.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-color,3.1.3,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-ease,3.0.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-interpolate,3.0.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-path,3.1.1,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-scale,4.0.9,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-shape,3.2.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-time,3.0.4,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/d3-timer,3.0.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/estree,1.0.10,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/node,24.19.2,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/react,19.3.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/react-dom,19.3.0,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@types/use-sync-external-store,0.0.6,MIT,https://github.com/DefinitelyTyped/DefinitelyTyped.git,installed/npm lock metadata,
+pnpm-lock,@vitejs/plugin-react,5.2.0,MIT,git+https://github.com/vitejs/vite-plugin-react.git,installed/npm lock metadata,
+pnpm-lock,baseline-browser-mapping,2.11.39,Apache-2.0,git+https://github.com/web-platform-dx/baseline-browser-mapping.git,installed/npm lock metadata,
+pnpm-lock,browserslist,4.29.6,MIT,browserslist/browserslist,installed/npm lock metadata,
+pnpm-lock,caniuse-lite,1.0.30001827,CC-BY-4.0,browserslist/caniuse-lite,installed/npm lock metadata,
+pnpm-lock,clsx,2.1.1,MIT,lukeed/clsx,installed/npm lock metadata,
+pnpm-lock,convert-source-map,2.0.0,MIT,git://github.com/thlorenz/convert-source-map.git,installed/npm lock metadata,
+pnpm-lock,csstype,3.2.4,MIT,https://github.com/frenic/csstype,installed/npm lock metadata,
+pnpm-lock,d3-array,3.2.5,ISC,https://github.com/d3/d3-array.git,installed/npm lock metadata,
+pnpm-lock,d3-color,3.1.1,ISC,https://github.com/d3/d3-color.git,installed/npm lock metadata,
+pnpm-lock,d3-ease,3.0.2,BSD-3-Clause,https://github.com/d3/d3-ease.git,installed/npm lock metadata,
+pnpm-lock,d3-format,3.1.3,ISC,https://github.com/d3/d3-format.git,installed/npm lock metadata,
+pnpm-lock,d3-interpolate,3.0.2,ISC,https://github.com/d3/d3-interpolate.git,installed/npm lock metadata,
+pnpm-lock,d3-path,3.1.1,ISC,https://github.com/d3/d3-path.git,installed/npm lock metadata,
+pnpm-lock,d3-scale,4.0.3,ISC,https://github.com/d3/d3-scale.git,installed/npm lock metadata,
+pnpm-lock,d3-shape,3.2.1,ISC,https://github.com/d3/d3-shape.git,installed/npm lock metadata,
+pnpm-lock,d3-time,3.1.1,ISC,https://github.com/d3/d3-time.git,installed/npm lock metadata,
+pnpm-lock,d3-time-format,4.1.1,ISC,https://github.com/d3/d3-time-format.git,installed/npm lock metadata,
+pnpm-lock,d3-timer,3.0.2,ISC,https://github.com/d3/d3-timer.git,installed/npm lock metadata,
+pnpm-lock,debug,4.4.3,MIT,git://github.com/debug-js/debug.git,installed/npm lock metadata,
+pnpm-lock,decimal.js-light,2.5.1,MIT,https://github.com/MikeMcl/decimal.js-light.git,installed/npm lock metadata,
+pnpm-lock,detect-libc,2.1.2,Apache-2.0,git://github.com/lovell/detect-libc.git,installed/npm lock metadata,
+pnpm-lock,electron-to-chromium,1.5.492,ISC,git+https://github.com/Kilian/electron-to-chromium.git,installed/npm lock metadata,
+pnpm-lock,enhanced-resolve,5.27.0,MIT,git+https://github.com/webpack/enhanced-resolve.git,installed/npm lock metadata,
+pnpm-lock,es-toolkit,1.53.2,MIT,https://github.com/toss/es-toolkit.git,installed/npm lock metadata,
+pnpm-lock,esbuild,0.28.2,MIT,git+https://github.com/evanw/esbuild.git,installed/npm lock metadata,
+pnpm-lock,escalade,3.2.0,MIT,lukeed/escalade,installed/npm lock metadata,
+pnpm-lock,eventemitter3,5.0.4,MIT,git://github.com/primus/eventemitter3.git,installed/npm lock metadata,
+pnpm-lock,fdir,6.5.0,MIT,git+https://github.com/thecodrr/fdir.git,installed/npm lock metadata,
+pnpm-lock,fsevents,2.3.3,MIT,https://github.com/fsevents/fsevents.git,installed/npm lock metadata,
+pnpm-lock,gensync,1.0.0-beta.2,MIT,https://github.com/loganfsmyth/gensync.git,installed/npm lock metadata,
+pnpm-lock,graceful-fs,4.2.12,BlueOak-1.0.0,https://github.com/isaacs/node-graceful-fs,installed/npm lock metadata,
+pnpm-lock,immer,11.2.10,MIT,https://github.com/immerjs/immer.git,installed/npm lock metadata,
+pnpm-lock,internmap,2.0.3,ISC,https://github.com/mbostock/internmap.git,installed/npm lock metadata,
+pnpm-lock,jiti,2.7.0,MIT,unjs/jiti,installed/npm lock metadata,
+pnpm-lock,js-tokens,4.0.0,MIT,lydell/js-tokens,installed/npm lock metadata,
+pnpm-lock,jsesc,3.1.0,MIT,https://github.com/mathiasbynens/jsesc.git,installed/npm lock metadata,
+pnpm-lock,json5,2.2.3,MIT,git+https://github.com/json5/json5.git,installed/npm lock metadata,
+pnpm-lock,lightningcss,1.33.0,MPL-2.0,https://github.com/parcel-bundler/lightningcss.git,installed/npm lock metadata,
+pnpm-lock,lightningcss-android-arm64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-darwin-arm64,1.33.0,MPL-2.0,https://github.com/parcel-bundler/lightningcss.git,installed/npm lock metadata,
+pnpm-lock,lightningcss-darwin-x64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-freebsd-x64,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-linux-arm-gnueabihf,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-linux-arm64-gnu,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-linux-arm64-musl,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-arm64-musl/-/lightningcss-linux-arm64-musl-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-linux-x64-gnu,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-linux-x64-musl,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-win32-arm64-msvc,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lightningcss-win32-x64-msvc,1.33.0,MPL-2.0,https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.33.0.tgz,installed/npm lock metadata,
+pnpm-lock,lru-cache,5.1.1,ISC,git://github.com/isaacs/node-lru-cache.git,installed/npm lock metadata,
+pnpm-lock,magic-string,1.4.5,MIT,git+https://github.com/Rich-Harris/magic-string.git,installed/npm lock metadata,
+pnpm-lock,ms,2.1.3,MIT,vercel/ms,installed/npm lock metadata,
+pnpm-lock,nanoid,3.3.20,MIT,ai/nanoid,installed/npm lock metadata,
+pnpm-lock,node-releases,2.0.65,MIT,https://github.com/chicoxyzzy/node-releases.git,installed/npm lock metadata,
+pnpm-lock,picocolors,1.1.1,ISC,alexeyraspopov/picocolors,installed/npm lock metadata,
+pnpm-lock,picomatch,4.0.7,MIT,micromatch/picomatch,installed/npm lock metadata,
+pnpm-lock,postcss,8.5.33,MIT,postcss/postcss,installed/npm lock metadata,
+pnpm-lock,react,19.3.1,MIT,https://github.com/react/react.git,installed/npm lock metadata,
+pnpm-lock,react-dom,19.3.1,MIT,https://github.com/react/react.git,installed/npm lock metadata,
+pnpm-lock,react-is,19.3.1,MIT,https://github.com/react/react.git,installed/npm lock metadata,
+pnpm-lock,react-redux,9.3.1,MIT,github:reduxjs/react-redux,installed/npm lock metadata,
+pnpm-lock,react-refresh,0.18.0,MIT,https://github.com/facebook/react.git,installed/npm lock metadata,
+pnpm-lock,recharts,3.11.1,MIT,git+https://github.com/recharts/recharts.git,installed/npm lock metadata,
+pnpm-lock,redux,5.0.1,MIT,github:reduxjs/redux,installed/npm lock metadata,
+pnpm-lock,redux-thunk,3.1.0,MIT,github:reduxjs/redux-thunk,installed/npm lock metadata,
+pnpm-lock,reselect,5.2.0,MIT,https://github.com/reduxjs/reselect.git,installed/npm lock metadata,
+pnpm-lock,rollup,4.68.8,MIT,git+https://github.com/rollup/rollup.git,installed/npm lock metadata,
+pnpm-lock,scheduler,0.28.0,MIT,https://github.com/react/react.git,installed/npm lock metadata,
+pnpm-lock,semver,6.3.2,ISC,git+https://github.com/npm/node-semver.git,installed/npm lock metadata,
+pnpm-lock,source-map-js,1.2.4,BSD-3-Clause,7rulnik/source-map-js,installed/npm lock metadata,
+pnpm-lock,tailwind-merge,3.7.1,MIT,https://github.com/dcastil/tailwind-merge.git,installed/npm lock metadata,
+pnpm-lock,tailwind-variants,3.3.1,MIT,https://github.com/heroui-inc/tailwind-variants,installed/npm lock metadata,
+pnpm-lock,tailwindcss,4.3.5,MIT,https://github.com/tailwindlabs/tailwindcss.git,installed/npm lock metadata,
+pnpm-lock,tapable,2.3.4,MIT,http://github.com/webpack/tapable.git,installed/npm lock metadata,
+pnpm-lock,tiny-invariant,1.3.3,MIT,https://github.com/alexreardon/tiny-invariant.git,installed/npm lock metadata,
+pnpm-lock,tinyglobby,0.2.17,MIT,git+https://github.com/SuperchupuDev/tinyglobby.git,installed/npm lock metadata,
+pnpm-lock,typescript,5.9.3,Apache-2.0,https://github.com/microsoft/TypeScript.git,installed/npm lock metadata,
+pnpm-lock,undici-types,7.24.6,MIT,git+https://github.com/nodejs/undici.git,installed/npm lock metadata,
+pnpm-lock,update-browserslist-db,1.4.0,MIT,browserslist/update-db,installed/npm lock metadata,
+pnpm-lock,use-sync-external-store,1.7.0,MIT,https://github.com/react/react.git,installed/npm lock metadata,
+pnpm-lock,victory-vendor,37.4.1,MIT AND ISC AND BSD-3-Clause,https://github.com/FormidableLabs/victory,installed/npm lock metadata,
+pnpm-lock,vite,7.3.8,MIT,git+https://github.com/vitejs/vite.git,installed/npm lock metadata,
+pnpm-lock,yallist,3.1.1,ISC,git+https://github.com/isaacs/yallist.git,installed/npm lock metadata,
+pnpm-lock,zod,4.6.7,MIT,git+https://github.com/colinhacks/zod.git,installed/npm lock metadata,

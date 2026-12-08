@@ -1,0 +1,155 @@
+{
+  "storage": {
+    "baseline": {
+      "files": 24,
+      "bytes": 53625407
+    },
+    "typed": {
+      "files": 24,
+      "bytes": 25593864
+    }
+  },
+  "samples": {
+    "headline": {
+      "baseline": {
+        "cold": [
+          601.89,
+          537.09,
+          542.52,
+          515.52
+        ],
+        "warm": [
+          517.94,
+          473.65,
+          463.72,
+          472.04
+        ]
+      },
+      "typed": {
+        "cold": [
+          399.29,
+          414.01,
+          420.27,
+          416.03
+        ],
+        "warm": [
+          360.04,
+          365.22,
+          400.1,
+          402.49
+        ]
+      }
+    },
+    "browser": {
+      "baseline": {
+        "cold": [
+          446.79,
+          874.64,
+          442.98,
+          440.65
+        ],
+        "warm": [
+          413.88,
+          469.96,
+          394.67,
+          394.16
+        ]
+      },
+      "typed": {
+        "cold": [
+          172.49,
+          174.26,
+          164.86,
+          170.01
+        ],
+        "warm": [
+          132.99,
+          144.67,
+          129.01,
+          130.27
+        ]
+      }
+    },
+    "combined": {
+      "baseline": {
+        "cold": [
+          1506.98,
+          1542.18,
+          1617.78,
+          1588.12
+        ],
+        "warm": [
+          1430.06,
+          1473.51,
+          1653.42,
+          1425.75
+        ]
+      },
+      "typed": {
+        "cold": [
+          1778.63,
+          1083.25,
+          1108.92,
+          1114.12
+        ],
+        "warm": [
+          1061.17,
+          1017.47,
+          1013.15,
+          1023.43
+        ]
+      }
+    }
+  },
+  "medians_ms": {
+    "headline": {
+      "baseline": {
+        "cold": 539.8050000000001,
+        "warm": 472.845
+      },
+      "typed": {
+        "cold": 415.02,
+        "warm": 382.66
+      }
+    },
+    "browser": {
+      "baseline": {
+        "cold": 444.885,
+        "warm": 404.275
+      },
+      "typed": {
+        "cold": 171.25,
+        "warm": 131.63
+      }
+    },
+    "combined": {
+      "baseline": {
+        "cold": 1565.15,
+        "warm": 1451.7849999999999
+      },
+      "typed": {
+        "cold": 1111.52,
+        "warm": 1020.45
+      }
+    }
+  },
+  "headline_counts": {
+    "events": 1200000,
+    "pageviews": 1129412
+  },
+  "fixture": {
+    "baseline_commit": "a57bac0",
+    "candidate_commit": "4e74988",
+    "endpoint": "Loopback MinIO",
+    "paired_runs_per_report": 4,
+    "notes": "Actual dashboard APIs, frozen synthetic raw data, identical logical session IDs in both layouts, no precomputed summaries. A cold request starts with a fresh process. The warm request uses the same process and equivalent rows with a separate API cache key. All paired responses matched."
+  },
+  "checkpoint_recovery": {
+    "recovered_events": 2,
+    "recovered_visits": 1,
+    "events_after_new_flush": 3,
+    "stored_numeric_sessions": 3,
+    "flush_seconds": 30,
+    "initial_checkpoint": "seeded because local MinIO rejected conditional creation"
+  }
+}

@@ -1,0 +1,147 @@
+# Tracking and reports
+
+## Install the browser tracker
+
+Register your site's hostname in the site manifest or use **Add site** if you enabled site administration. Load the script from your collector and set `data-domain` to a hostname registered to the site.
+
+```html
+<script defer src="https://collect.example.com/tracker.js" data-domain="example.com"></script>
+```
+
+The tracker records pageviews on initial load, client-side path changes, and back/forward cache restores. Call `window.bucketstream.track("signup")` after the script loads to record a custom event. The script posts to its own origin's `/api/event` by default. Set `data-endpoint` to override it. Relative overrides resolve against the script URL.
+
+### Set up a custom event goal
+
+Open the site report and choose **Settings → Custom events**. Select a recently observed name or enter a new one, then choose **Add goal**. Copy its tracking call into the code that handles the successful action. For example, call `window.bucketstream.track("signup")` when registration succeeds.
+
+The **Event goals** section counts matching occurrences in the report’s date range and domain filter, including events collected before you saved the goal. Removing a goal keeps its event history. Editing goals requires site administration. Script installation is under **Settings → Installation** and opens automatically after adding a site.
+
+### Build a session funnel
+
+In **Settings → Funnels**, choose **Add funnel**, name it, and enter two to eight steps. For example, choose **Page** `/pricing`, then **Custom event** `signup`. Add further steps or move them up and down before saving. Site administration enables creating, editing, and removing definitions.
+
+The site report shows how many sessions reached each step. Drop-off at a step is the number and percentage of sessions that reached the preceding step and did not reach this one. Overall completion uses the first step as its denominator. Each session counts once per step. An event can advance one step, and unrelated activity between steps is allowed.
+
+Page steps match exact, case-sensitive pageview paths. Event steps match exact custom event names. All matching steps must occur in collector order within the selected period and the same hostname and session ID. Events without a session ID are excluded. Existing raw history can be analyzed immediately. If the range includes rolled-up activity, select a more recent range to see a complete funnel.
+
+Funnel reports evaluate up to 250,000 matching session-linked events and four million event-by-funnel comparisons per request. Above either limit the report asks for a shorter period or a single domain. Other breakdowns remain available. API clients that only need rankings can use `include_funnels=false` on the breakdowns request.
+
+## API
+
+| Listener | Route | Purpose |
+| --- | --- | --- |
+| Collector | `GET /tracker.js` | Standalone browser tracker. |
+| Collector | `POST /api/event` | Record a pageview or custom event. |
+| Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether ingestion is open. |
+| Dashboard | `GET /api/v1/sites` | List configured sites and hostnames in manifest order. |
+| Dashboard | `GET /api/v1/sites/{site}/realtime` | Last five minutes of event and pageview counts. |
+| Dashboard | `GET /api/v1/sites/{site}/stats` | Totals, time series, per-host counts, and visit metrics. |
+| Dashboard | `GET /api/v1/sites/{site}/breakdowns` | Rankings by acquisition, page, geography, technology, and custom event. |
+| Dashboard | `GET /api/admin/sites` | Check whether site creation is enabled and available. |
+| Dashboard | `POST /api/admin/sites` | Create a site. Requires site administration, JSON such as `{"host":"app.example.com"}`, and `X-Bucketstream-Admin: 1`. |
+| Dashboard | `PUT /api/admin/sites/{site}/goals` | Add or remove one goal with JSON such as `{"name":"signup","enabled":true}`. Requires site administration and `X-Bucketstream-Admin: 1`. |
+| Dashboard | `PUT /api/admin/sites/{site}/funnels` | Save a named sequence with `name` and `steps`, e.g. `[{"kind":"page","value":"/pricing"},{"kind":"event","value":"signup"}]`. Send the original steps in `previous` when editing or removing. Set `steps` to `null` to remove. Requires site administration and `X-Bucketstream-Admin: 1`. |
+
+Site administration admits eight concurrent write requests across the server, including requests waiting to update the manifest. Excess writes receive HTTP 503 with `Retry-After`. Admitted writes have a 30-second request deadline. The admin header is a request marker. Enforce administrator access at the gateway for `/api/admin/*` when report viewers have different privileges.
+
+### Send events
+
+Send `domain`, `name`, and `url` in a JSON body. Use `application/json` or `text/plain`. Bucketstream stores the page path and extracts campaign fields separately. Use `pageview` as the event name for pageview reporting.
+
+Provide an `event_id` UUID and reuse it on retry. The retry window is 15 minutes from acceptance. Pending events keep their IDs until the archive write is durable. A duplicate returns `202` with `"duplicate": true`. Reusing the same ID within a site for a different host, name, or path returns `409`. Bucketstream generates an ID when you omit it. A full ingest queue or disk spool returns a retryable `503`.
+
+The collector allows browser requests from HTTP(S) origins whose hostname is registered for the event's site. The bare hostname and its `www` alias share the same site. The collector echoes the allowed origin, sends `Vary: Origin`, and accepts credential-free `POST` requests and preflights. Keep the incoming `Origin` header intact at your proxy. Server-to-server clients may omit it. Dashboard APIs are same-origin.
+
+Collector rate limiting is off by default. For example, set `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND=100` to allow a sustained 100 requests/sec per client IP with the default burst of 200. Each IP shares one quota across all tracking domains and collector hostnames served by the process. When enabled, the collector applies it before decoding the body, so malformed requests and retries can consume capacity. Preflights and tracker downloads are outside the quota. Excess requests return HTTP 429 with `Retry-After` in seconds. The limiter resets on process restart. [Collector limit configuration](configuration.md#rust-server)
+
+For a trusted proxy, the limiter uses the configured client IP header. If the header is missing or invalid, the limiter uses the socket peer IP. Requests through an unconfigured proxy also share its socket IP. [Proxy settings](configuration.md#trusted-proxies-and-client-ip)
+
+Set `BUCKETSTREAM_IGNORE_IPS` to exclude resolved client IPs or CIDR ranges. The collector responds with HTTP 204 and skips the event without consuming the IP's quota.
+
+API clients can also supply `referrer`, UUIDs in `session_id` and `visitor_id`, `campaign` fields `source`, `medium`, `name`, `content`, and `term`, and `location` fields `country`, `region`, and `city`. An empty referrer marks a direct visit. The five standard `utm_*` URL parameters fill missing campaign fields.
+
+### Read reports
+
+The three site report routes accept an optional `host` filter. Historical reports require `from` (inclusive) and `to` (exclusive), as UTC dates or whole-second RFC 3339 timestamps. The default `interval=day` supports up to 366 days. Use `interval=hour` for up to 31 days. Reports use server receipt time and the time series includes empty buckets.
+
+```sh
+from="$(date -u +%F)"
+to="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
+curl -fsS "http://127.0.0.1:8081/api/v1/sites/example.com/stats?from=$from&to=$to&interval=hour&host=example.com"
+```
+
+The website dashboard starts stats and Top Pages first. It batches the remaining default panels and requests other breakdown dimensions when their tabs open. For scoped reads, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from daily summaries plus uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response still includes visitor rankings. Scoped reads omit funnels unless explicitly requested.
+
+Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. Reads of an expired cached report return the last result with a `STALE` header while one refresh tries to run in the background. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
+
+Visitors and visits count distinct stored visitor and session IDs per hostname. With default tracking, the same browser can contribute again on another host or UTC day. Views per visit divides session-linked pageviews (`session_pageviews` in the stats response) by visits. The overview combines these numerators across sites and shows unavailable metrics when any contributing site lacks coverage. A bounce is a session with one pageview and zero custom events. Visit duration uses the time between the first and last event in the selected range. Ratios and duration are null when there are zero visits.
+
+The breakdown response includes `visitor_count_accuracy`. With up to 250,000 pageviews in the selected site, hosts, and time range, it is `exact`. Above that threshold it is `estimated`: DuckDB estimates distinct hostname and visitor-ID pairs per label and caps the result at that label’s pageviews. When retained history lacks visitor identities, the field is `unavailable` and per-label visitors are null. The dashboard shows the accuracy alongside the visitor selector. This switch applies only to breakdown visitors. Stats and pageview counts retain their existing accuracy.
+
+Daily stats series include exact `unique_visitors` and `total_visits` for each bucket with sufficient data. Each value counts distinct stored IDs per hostname. The series omits these fields on rolled-up days without complete visitor and session counts, such as days rolled up before those counts were added.
+
+When a range includes rolled-up data for the selected site and hosts, both historical responses include `"rolled_up": true`. Each rolled-up day in the range must be included in full and the interval must be `day`. Hourly requests and requests that cut through a rolled-up UTC day return HTTP 400. Event and pageview counts remain exact. A single rolled-up day also returns its distinct counts at the top level when available. Ranges spanning multiple days with rolled-up data return null for range-wide distinct counts because the same ID can appear on multiple days. Session ratios and duration are null, and entry and exit page sections are omitted for ranges with rolled-up data.
+
+### Visitor data and attribution
+
+The default tracker uses no cookies or browser storage. The opt-in `data-visitors` attribute stores a persistent random visitor ID in local storage. The tracker strips query strings and fragments from the page URL, sends UTM fields separately, and reduces the referrer to its origin.
+
+By default, Bucketstream derives a visitor ID from the hostname, client IP, and user agent using HMAC-SHA-256 and a random key that rotates daily in UTC. The active key persists across same-day restarts in `visitor-key` under the data directory. Keep that file out of long-lived backups to preserve the rotation window. Bucketstream uses raw IP and user agent in memory. It stores the derived IDs, location, and browser, operating system, and device categories. Inferred visits end after 30 minutes of inactivity, when campaign tags change, or at UTC rollover.
+
+The collector uses the socket IP by default. Behind a proxy, set `BUCKETSTREAM_TRUSTED_PROXIES` and choose the client IP header the proxy provides. For Cloudflare, select `cf-connecting-ip` if your ingress preserves the verified header. A trusted request with a missing or malformed client IP has no derived visitor IP. Trusted peers can also supply `X-Bucketstream-Country`, `X-Bucketstream-Region`, and `X-Bucketstream-City`. Strip those headers at the proxy unless you set them intentionally. Set `BUCKETSTREAM_SKIP_LOCATION_HEADERS=true` to derive location only from the GeoIP database. [Trusted proxy setup](configuration.md#trusted-proxies-and-client-ip)
+
+IP-to-country detection uses the bundled DB-IP Country Lite database by default. Location can also come from a trusted proxy or event metadata. Device categories come from device-detector-rs using pinned, locally bundled Matomo rules. Browser and OS names are stored exactly as returned by the parser. Acquisition uses campaign tags, Snowplow’s runtime referrer rules, and an optional operator-supplied source-category CSV. A referral between hostnames in the same site is internal. [GeoIP setup](deployment.md#geoip-database) · [Matomo rules and license](../vendor/device-detector/README.md) · [Snowplow rules and license](../vendor/snowplow-referer-parser/COPYING) · [Country boundaries from Natural Earth v5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson)
+
+### Source icons and referrer hosts
+
+Source breakdown rows can include `icon_host`, presentation metadata resolved from the
+vendored Snowplow provider database plus explicit domain overrides. This lookup also
+works for older source labels without changing their attribution or counts. Unknown
+DNS sources use their own domain; arbitrary campaign labels use a placeholder.
+
+New events retain `referrer_host` separately from `source` and `campaign_source`.
+The tracker continues to send only the referrer origin; paths, query strings and
+fragments are not added to stored referrer details. Automatically managed sessions
+keep their landing acquisition, including its referrer host, until the existing
+session/campaign rules start another session.
+
+The breakdown API includes a `referrers` section and `referrer_coverage` containing
+`recorded_pageviews` and `total_pageviews`. Recorded coverage includes events where
+capture was supported but no external referrer was present, such as direct visits.
+It is not the number of referred pageviews. Older events and active sessions remain
+readable; missing original hostnames are not reconstructed from source names.
+Referrer counts and coverage survive future daily rollups. Historical rollups that
+predate this feature retain their original counts and contribute to total coverage
+without claiming to contain referrer details.
+
+Favicons are requested directly by the frontend from DuckDuckGo's public favicon
+service, using the API-provided `icon_host`. No custom favicon proxy or backend
+image fetching is involved. Unavailable icons fall back to a bundled globe.
+Device/channel icons and the Google source logo remain bundled with the dashboard.
+
+Deployment requires no historical data rewrite. Referrer coverage begins as events
+and sessions using the updated collector are recorded.
+
+### User-agent device categories
+
+The collector uses `device-detector-rs` 0.1.1 and the pinned Matomo YAML rules in
+`vendor/device-detector/`. Rules are loaded once at startup, with no downloads
+during ingestion. The container includes the dataset and configures its location.
+When running a binary outside the checkout, set `BUCKETSTREAM_DEVICE_RULES_DIR` to
+the installed `regexes/` directory. A missing or invalid dataset fails startup.
+
+The parser determines device types; application code only groups its typed
+categories into Desktop, Mobile and Tablet. Unsupported and unknown categories
+remain unknown. Browser and OS names pass through unchanged, for example Chrome
+Mobile, Mobile Safari, Mac, Chrome OS and iPadOS. Dashboard icon aliases select the
+appropriate artwork without renaming these labels. Historical normalized labels
+remain unchanged and may appear alongside the new names. Bot classification does not
+change event acceptance or introduce bot filtering. A bounded cache stores up to
+1,024 parsed User-Agent results in process memory to avoid repeated parsing.
+
+This affects newly collected events only. Existing stored dimensions and rollups
+are not rewritten; classifications can change when the parser or rules change.
+
+## Tracking limits
+
+Clicks, form submissions, and downloads require explicit tracking calls. Bucketstream counts occurrences of named goals. Arbitrary event properties, property filters, and per-goal unique converter counts are unsupported.

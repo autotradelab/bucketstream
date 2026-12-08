@@ -1,0 +1,372 @@
+# Bucketstream
+
+**Self-hosted web analytics in one container, with history stored as Parquet in your own S3-compatible bucket.** Add a browser script to see which pages get traffic, where visitors come from, and which sessions reach goals like signup.
+
+Country reports use the bundled **DB-IP Country Lite snapshot from December 2026**, licensed under CC BY 4.0. [IP Geolocation by DB-IP](https://db-ip.com/) · [Dataset notice and checksums](vendor/db-ip/README.md)
+
+Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
+
+## Try it locally
+
+From the repository root, start the RustFS demo and send a pageview for the seeded example site.
+
+```sh
+docker compose up --build --wait
+curl -fsS http://127.0.0.1:8080/api/event \
+  -H 'Content-Type: application/json' \
+  -d '{"domain":"example.com","name":"pageview","url":"https://example.com/pricing"}'
+```
+
+Open the dashboard, select **example.com**, and check the five-minute live count. Run `docker compose down` to stop the demo and retain its data. [Local dashboard](http://127.0.0.1:8081/) · [Local deployment guide](docs/deployment.md#local-demo-with-rustfs)
+
+## Dashboard
+
+<details open>
+<summary>Dashboard overview</summary>
+
+[![Overview page](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+
+</details>
+
+<details>
+<summary>Page analytics</summary>
+
+[![Page analytics dashboard](docs/screenshots/site-report.png)](docs/screenshots/site-report.png)
+
+</details>
+
+## Performance
+
+Measured through the HTTP API on an Apple M1 Pro with local RustFS, S3 checkpoints enabled, and a one-second archive flush interval. [Benchmark setup and raw results](benchmark/README.md#reproduce-the-local-benchmarks)
+
+### Event ingestion (`POST /api/event`)
+
+| Concurrent workers | Accepted events/sec | p95 latency | p99 latency |
+| ---: | ---: | ---: | ---: |
+| 8 | 2,138 | 5.26 ms | 7.28 ms |
+| 64 | 10,666 | 8.10 ms | 14.43 ms |
+| 256 | **18,624** | 24.42 ms | 33.48 ms |
+
+Each stage ran for 30 seconds with the previous per-site quota enabled. The current collector limits requests per client IP.
+
+### Report API response times
+
+All routes below use `GET /api/v1/sites/{site}/`. Each historical dataset has two events per visitor at a rate of one million visitors per 30 days. Events arrived during seeding.
+
+| Report route | Lookback | Visitors | Events | Uncached | Warm refresh |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `stats` | 30 days | 1,000,000 | 2,000,000 | 894.46 ms | 805.61 ms |
+| `breakdowns?section=pages&measure=count` | 30 days | 1,000,000 | 2,000,000 | 238.27 ms | 185.34 ms |
+| `breakdowns?section=visible` | 30 days | 1,000,000 | 2,000,000 | 214.05 ms | 147.32 ms |
+| `breakdowns?section=visible` | 7 days | 233,333 | 466,666 | 104.81 ms | 56.47 ms |
+| `breakdowns?section=visible` | 1 day | 33,333 | 66,666 | 77.31 ms | 37.20 ms |
+
+For **dashboard breakdowns** (`section=visible`), uncached is the **cold** request after a server restart. Cold and warm refresh times are medians across three restarts. For daily stats and top pages, uncached is the first cache miss. Warm refresh recomputes the same report.
+
+## How it stays fast
+
+The Rust server groups up to 256 events into one SQLite transaction. Once it commits, the server can acknowledge the whole batch while a background worker writes the events to S3.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Rust server
+    participant Q as Local SQLite
+    participant S as Remote S3
+    C->>R: POST /api/event
+    R->>Q: Batch up to 256 events per transaction
+    Q-->>R: SQLite COMMIT · 0.33 ms median
+    R-->>C: 202 Accepted
+    Note over C,R: Request to response · p95 24.42 ms at 256 workers
+    Note over R,S: Scheduled flush every 30 s by default
+    R->>Q: Read committed events
+    R->>S: Upload Parquet · 3.75 ms median per PUT
+    R->>S: Publish catalog checkpoint · 85 ms median
+    Note over R,S: Prepare, upload and checkpoint 256 events · 202 ms median
+```
+
+After each nonempty archive batch, Bucketstream saves a copy of the DuckLake catalog to S3. A fresh server restores this checkpoint to find the Parquet files it should query.
+
+For reports covering whole days, DuckDB reads daily summaries. Bucketstream caches completed reports for 30 seconds. [Architecture](docs/architecture.md) · [Commit and upload timings](benchmark/README.md#local-commit-and-upload-timings)
+
+## Quickstart with Hetzner Object Storage
+
+This example runs Bucketstream with a private, unversioned Hetzner bucket and no persistent volume. To try it locally without cloud credentials, use the [RustFS demo](docs/deployment.md#local-demo-with-rustfs).
+
+### 1. Set up `.env.hetzner`
+
+Create `.env.hetzner` in the repository root with your bucket name, location, and S3 keys from the same Hetzner project. Restrict access with `chmod 600 .env.hetzner`. [Hetzner S3 setup](https://docs.hetzner.com/storage/object-storage/getting-started/using-s3-api-tools/)
+
+```dotenv
+# Use a private, unversioned Hetzner bucket and S3 keys from the same project.
+HETZNER_BUCKET=your-analytics-bucket
+HETZNER_LOCATION=fsn1
+AWS_ACCESS_KEY_ID=your-hetzner-access-key
+AWS_SECRET_ACCESS_KEY=your-hetzner-secret-key
+
+# Hostnames to register when the S3 site manifest is first created.
+# BUCKETSTREAM_BOOTSTRAP_SITES_JSON='["example.com","app.example.com"]'
+
+# Keep checkpoints enabled for recovery without a volume. Flush to S3 every 30 seconds.
+# BUCKETSTREAM_DUCKLAKE_CHECKPOINTS=true
+# BUCKETSTREAM_FLUSH_SECONDS=30
+
+# Optional pruning. Both defaults are 0 (keep indefinitely). These examples use 90 and 180 days.
+# BUCKETSTREAM_RETENTION_DAYS=90
+# BUCKETSTREAM_HISTORY_RETENTION_DAYS=180
+
+# No proxies are trusted by default. List your proxy IPs or CIDRs.
+# BUCKETSTREAM_TRUSTED_PROXIES=192.0.2.10,10.10.0.0/24
+# Default x-real-ip. Use x-forwarded-for for a sanitized proxy chain.
+# BUCKETSTREAM_CLIENT_IP_HEADER=x-real-ip
+
+# Exclude internal or synthetic traffic by client IP or CIDR.
+# BUCKETSTREAM_IGNORE_IPS=192.0.2.100,198.51.100.0/24
+
+# Optional per-IP rate limit across all sites. The default of 0 disables it.
+# BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND=100
+# Burst capacity per IP. Positive integer, default 200 when limiting is enabled.
+# BUCKETSTREAM_INGEST_IP_BURST=200
+```
+
+### 2. Start Bucketstream
+
+Use the [included Hetzner Compose file](compose.hetzner.yaml). Both ports bind to loopback. Dashboard users can add sites and edit goals and funnels by default. Set `BUCKETSTREAM_SITE_ADMIN=false` in `.env.hetzner` to disable those changes.
+
+The complete PoC below is also available as `compose.hetzner.yaml` in the repository root.
+
+```yaml
+name: bucketstream-hetzner
+services:
+  bucketstream:
+    build: .
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    # Publish both listeners on loopback. Keep the dashboard behind authenticated access.
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    environment:
+      BUCKETSTREAM_BIND: 0.0.0.0:8080
+      BUCKETSTREAM_DASHBOARD_BIND: 0.0.0.0:8081
+      # Use your access gateway for dashboard sign-in.
+      BUCKETSTREAM_REPORT_AUTH: "off"
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set your Hetzner access key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set your Hetzner secret key}
+      AWS_REGION: ${HETZNER_LOCATION:-fsn1}
+      AWS_DEFAULT_REGION: ${HETZNER_LOCATION:-fsn1}
+      BUCKETSTREAM_S3_ENDPOINT: https://${HETZNER_LOCATION:-fsn1}.your-objectstorage.com
+      BUCKETSTREAM_S3_URL_STYLE: vhost
+      # Use a dedicated archive prefix and keep the site manifest outside it.
+      BUCKETSTREAM_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/events/
+      BUCKETSTREAM_SITES_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/config/sites.json
+      # Checkpoints let a fresh container recover from S3. Keep them enabled for this volume-free setup.
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      # Time between scheduled archive flushes, in seconds.
+      BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
+      # Bootstrap sites only when the S3 site manifest is missing.
+      BUCKETSTREAM_AUTO_SETUP: "true"
+      BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
+      # Allow dashboard users to add sites and edit goals and funnels.
+      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
+      BUCKETSTREAM_TRUSTED_PROXIES:
+      BUCKETSTREAM_CLIENT_IP_HEADER: ${BUCKETSTREAM_CLIENT_IP_HEADER:-x-real-ip}
+      # Exclude client IPs or CIDRs from collection, or cache browser preflights for this many seconds.
+      BUCKETSTREAM_IGNORE_IPS:
+      BUCKETSTREAM_CORS_MAX_AGE:
+      # Prefer the local GeoIP database to proxy location headers.
+      BUCKETSTREAM_SKIP_LOCATION_HEADERS: ${BUCKETSTREAM_SKIP_LOCATION_HEADERS:-false}
+      # For a custom MMDB, mount the file read-only and set its path inside the container.
+      BUCKETSTREAM_GEO_DATABASE_PATH:
+      # Opt-in limit shared by each client IP across all tracked sites.
+      BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND: ${BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND:-0}
+      BUCKETSTREAM_INGEST_IP_BURST: ${BUCKETSTREAM_INGEST_IP_BURST:-200}
+      # Raw retention rolls up older events. History retention deletes raw events and summaries.
+      BUCKETSTREAM_RETENTION_DAYS: ${BUCKETSTREAM_RETENTION_DAYS:-0}
+      BUCKETSTREAM_HISTORY_RETENTION_DAYS: ${BUCKETSTREAM_HISTORY_RETENTION_DAYS:-0}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bucketstream", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 35s # Give SIGTERM time to flush pending events and publish the checkpoint.
+```
+
+Start the container and send a test pageview. If you changed the bootstrap hostnames, use one of your registered hosts in both the domain and URL.
+
+```sh
+docker compose --env-file .env.hetzner -f compose.hetzner.yaml up --build --wait
+curl -fsS http://127.0.0.1:8080/api/event \
+  -H 'Content-Type: application/json' \
+  -d '{"domain":"example.com","name":"pageview","url":"https://example.com/strategies"}'
+```
+
+Open the dashboard, select **example.com**, and check the five-minute live count. If Docker runs on a remote server, first open a tunnel from your laptop with `ssh -L 127.0.0.1:8081:127.0.0.1:8081 user@your-server`. [Local dashboard](http://127.0.0.1:8081/)
+
+### 3. Track your site
+
+For a fresh bucket, set `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` in `.env.hetzner` to your hostnames before starting the container. To add a site after the manifest exists, use **Add website** on the dashboard.
+
+Install the browser tracker once your public collector URL is set up. [Install the tracker](docs/tracking.md#install-the-browser-tracker)
+
+<details>
+<summary>Install the Hetzner example on Kubernetes with Helm</summary>
+
+Use Kubernetes 1.32 or later, Helm, and a default storage class for the chart’s 10 GiB volume. Choose a dedicated private, unversioned bucket for this installation. Run one writer per archive, including when trying Compose and Helm side by side.
+
+In the `bucketstream` namespace, provision an S3 Secret named `bucketstream-s3` with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For a private container image, also provision a registry pull Secret named `ghcr-pull`. Create the namespace first if needed.
+
+Save the following as `values-hetzner.yaml`. Replace the image tag with a published commit SHA and replace the bucket and site names. Adjust the region and endpoint together if the bucket is outside `fsn1`.
+
+```yaml
+image:
+  tag: "REPLACE_WITH_PUBLISHED_COMMIT_SHA"
+imagePullSecrets:
+  - name: ghcr-pull
+s3:
+  endpoint: https://fsn1.your-objectstorage.com
+  region: fsn1
+  urlStyle: vhost
+  archiveUri: s3://your-helm-bucket/events/
+  sitesUri: s3://your-helm-bucket/config/sites.json
+  existingSecret: bucketstream-s3
+sites:
+  - example.com
+siteAdmin: true
+```
+
+From the repository root, install the chart and open a tunnel to the dashboard. Both services stay inside the cluster. Anyone with dashboard access can administer sites with these values.
+
+```sh
+helm upgrade --install bucketstream ./charts/bucketstream \
+  --namespace bucketstream -f values-hetzner.yaml --wait --timeout 10m
+kubectl -n bucketstream port-forward svc/bucketstream-bucketstream-dashboard 8081:80
+```
+
+Open the dashboard and select **example.com**. To collect browser traffic, configure HTTPS ingress for the collector. The chart guide covers DNS, TLS, and authenticated dashboard access. [Local dashboard](http://127.0.0.1:8081/) · [Helm deployment guide](charts/bucketstream/README.md)
+
+</details>
+
+## Production setup
+
+- **Reverse proxy and WAF.** Route public HTTPS to the collector on port **8080** and preserve the browser's `Origin` header. Keep the dashboard on port **8081** private or put its entire hostname behind an authenticated access gateway. A WAF can filter traffic before it reaches Bucketstream. [Listener setup](docs/deployment.md#expose-the-listeners)
+- **Forwarded client IP.** List your proxy IPs or CIDRs in `BUCKETSTREAM_TRUSTED_PROXIES`. Use `X-Real-IP` for one verified client IP or set `BUCKETSTREAM_CLIENT_IP_HEADER=x-forwarded-for` for a proxy chain. Bucketstream skips trusted hops from right to left. Strip client-supplied location headers at the proxy. [Proxy settings](docs/configuration.md#trusted-proxies-and-client-ip)
+- **Collector rate limit.** Off by default. To enable it, set `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND` to a positive value. Each client IP shares one limit across all tracked sites. Tune `BUCKETSTREAM_INGEST_IP_BURST` for bursts from shared IPs. [Collector API](docs/tracking.md#send-events)
+- **Archive and monitoring.** Run one writer per archive, with a dedicated prefix in a private bucket that supports conditional writes. Keep the metrics listener private and use it to monitor collector and archive health. [Storage setup](docs/deployment.md#set-up-sites-and-storage) · [Operational metrics](docs/deployment.md#operational-metrics)
+- **Country lookup.** The bundled snapshot supports offline IP-to-country lookup. Mount your own MMDB file to use a different dataset. [GeoIP setup](docs/deployment.md#geoip-database)
+
+## Storage and recovery
+
+**Graceful shutdown.** On `SIGTERM`, Bucketstream stops accepting new events, drains the collector, and flushes pending events to S3 without waiting for the next scheduled flush. With checkpoints enabled, it saves the updated DuckLake catalog to S3 before completing shutdown.
+
+**Recovery from S3.** A replacement container can restore the catalog from the latest successful checkpoint and query the archived events without a persistent volume. In a local RustFS test, this recovered a pageview accepted just before the container was recreated, within the first 30-second flush interval. If the container is killed or the final upload fails and its local storage is lost, events accepted after the last successful checkpoint can be lost.
+
+**Existing volumes.** Before removing a volume from an older deployment, enable checkpoints with the volume mounted, wait for readiness, and confirm the logs show `Published DuckLake catalog checkpoint`. To opt out of checkpoints, set `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS=false` and keep the local catalog on a persistent volume. [Checkpoint setup and recovery](docs/ducklake-catalog-checkpoints.md)
+
+**Retention and pruning.** Bucketstream keeps all event history by default. Set `BUCKETSTREAM_RETENTION_DAYS=90` to keep the current UTC day and the preceding 90 days as raw events, then roll older events up into daily summaries. Set `BUCKETSTREAM_HISTORY_RETENTION_DAYS` to put an age limit on both raw events and summaries. With checkpoints enabled, Bucketstream publishes the updated catalog before deleting obsolete Parquet files. Let Bucketstream manage archive cleanup so active files stay available to reports and recovery. [Retention, cleanup, and S3 permissions](docs/deployment.md#roll-up-older-events)
+
+## Documentation
+
+[Tracking, funnels, and API](docs/tracking.md) · [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Helm chart](charts/bucketstream/README.md) · [Development](docs/development.md)
+
+## License
+
+Bucketstream is source-available under the Elastic License 2.0. [License](LICENSE) · [Third-party notices](NOTICE) · [License audit](LICENSE_AUDIT.md)
+
+## Environment variables
+
+<details>
+<summary>Full environment variable reference</summary>
+
+These tables list Bucketstream settings, the S3 variables used by its examples, and the inputs for the included Compose, build, and benchmark tools. Server defaults apply when a setting is unset. Compose and Helm can override them. Boolean server settings accept `true` or `false`.
+
+### S3 storage and lifecycle
+
+| Variable | Server default | Values and purpose |
+| --- | --- | --- |
+| `BUCKETSTREAM_S3_ENDPOINT` | Required | HTTP(S) object storage endpoint with no path or credentials, such as `http://127.0.0.1:19000`. |
+| `BUCKETSTREAM_S3_URL_STYLE` | `path` | Use `path` for path-style addressing or `vhost` for virtual-hosted addressing. |
+| `BUCKETSTREAM_S3_URI` | Required | Archive location, such as `s3://bucket/events/`. |
+| `BUCKETSTREAM_SITES_S3_URI` | Required | Private site manifest, such as `s3://bucket/config/sites.json`. The object must sit outside the archive prefix. |
+| `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish the DuckLake catalog to S3 after archive commits and restore it on an empty data directory. Requires a dedicated archive prefix and conditional S3 writes. Set to `false` to keep the catalog on persistent local storage. In Helm, set `ducklakeCheckpoints: false`. |
+| `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
+| `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Minimum seconds between compaction passes. Set to `0` to disable compaction. |
+| `BUCKETSTREAM_RETENTION_DAYS` | `0` (off) | Keep raw events for this many UTC days, plus the current UTC day. Older days become exact daily counts. |
+| `BUCKETSTREAM_HISTORY_RETENTION_DAYS` | `0` (off) | Discard raw events and daily summaries beyond this many complete UTC days. A positive value must cover the raw event retention window. |
+| `BUCKETSTREAM_SHUTDOWN_SECONDS` | `20` | Drain-and-flush budget in seconds, from 1 to 3,600. HTTP shutdown can take up to 5 more seconds. |
+| `BUCKETSTREAM_DATA_DIR` | `data` | Local spool, catalog, extensions, lock, and visitor key. The image uses `/var/lib/bucketstream`. |
+
+### Collector, dashboard, and sites
+
+| Variable | Server default | Values and purpose |
+| --- | --- | --- |
+| `BUCKETSTREAM_BIND` | `127.0.0.1:8080` | Collector listen address. |
+| `BUCKETSTREAM_DASHBOARD_BIND` | `127.0.0.1:8081` | Dashboard listen address. |
+| `BUCKETSTREAM_REPORT_AUTH` | Required, must be `off` | Acknowledge that dashboard routes rely on your access gateway for authentication. |
+| `BUCKETSTREAM_DASHBOARD_DIR` | `web/dist` if built | Directory containing the dashboard’s `index.html`. The image uses `/opt/bucketstream/dashboard`. |
+| `BUCKETSTREAM_PUBLIC_COLLECTOR_URL` | Unset | Public HTTP(S) origin, such as `https://collect.example.com`, to prefill the installation settings. Use `collector.publicUrl` in Helm. |
+| `BUCKETSTREAM_AUTO_SETUP` | `false` | Create the site manifest if the object is missing. The bucket must already exist. |
+| `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` | Unset | JSON array of hostnames, such as `["example.com","app.example.com"]`, for auto-setup when the object is missing. |
+| `BUCKETSTREAM_BOOTSTRAP_SITES_FILE` | Unset | Path to a JSON file containing the same hostname array. Takes precedence over the inline value and is read only when auto-setup needs to create the object. |
+| `BUCKETSTREAM_SITE_ADMIN` | `false` | Let dashboard users add sites and edit goals and funnels. The Hetzner example and RustFS demo enable it. |
+| `BUCKETSTREAM_METRICS_ENABLED` | `false` | Enable operational Prometheus metrics and the separate internal listener. |
+| `BUCKETSTREAM_METRICS_BIND` | `127.0.0.1:9090` | Listen address for `GET /metrics` when metrics are enabled. |
+
+### Proxy, traffic limits, and attribution
+
+| Variable | Server default | Values and purpose |
+| --- | --- | --- |
+| `BUCKETSTREAM_TRUSTED_PROXIES` | Unset | Comma-separated IP addresses or CIDRs allowed to supply forwarded headers. |
+| `BUCKETSTREAM_CLIENT_IP_HEADER` | `x-real-ip` | Header from a trusted proxy. Use `x-forwarded-for` for a chain of trusted proxies. |
+| `BUCKETSTREAM_IGNORE_IPS` | Unset | Comma-separated client IP addresses or CIDRs to exclude from event collection. |
+| `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND` | `0` (off) | Sustained `POST /api/event` requests per client IP across all sites. Accepts integers from 0 to 1,000,000,000. |
+| `BUCKETSTREAM_INGEST_IP_BURST` | `200` | Maximum immediate burst per client IP. Must be positive. Capacity replenishes continuously at the configured rate. |
+| `BUCKETSTREAM_CORS_MAX_AGE` | Unset | Nonnegative integer in seconds for browser caching of collector preflights. |
+| `BUCKETSTREAM_GEO_DATABASE_PATH` | Bundled DB-IP Country Lite | Override the bundled database with a local MMDB file. Mount the file read-only for a container deployment. |
+| `BUCKETSTREAM_SKIP_LOCATION_HEADERS` | `false` | Use only the GeoIP database for location. This also ignores location in event payloads. |
+| `BUCKETSTREAM_DEVICE_RULES_DIR` | `vendor/device-detector/regexes` | Local Matomo detection rules. The image uses `/opt/bucketstream/device-detector/regexes`. |
+| `BUCKETSTREAM_REFERRER_RULES` | Snowplow YAML | Read at startup from `vendor/snowplow-referer-parser/referers.yml` in the checkout or `/opt/bucketstream/snowplow-referer-parser/referers.yml` in Docker. Set a path to use a replacement file. |
+| `BUCKETSTREAM_GA4_SOURCE_CATEGORIES` | Unset | Enable an optional source-category fallback with an operator-supplied CSV containing `source,source category` columns. |
+| `BUCKETSTREAM_GEO_PROXY_IP` | Unset | Legacy single trusted proxy IP. Applies when `BUCKETSTREAM_TRUSTED_PROXIES` is unset. |
+| `BUCKETSTREAM_TRUST_PROXY_HEADERS` | `false` | Legacy trust-any setting. Applies when `BUCKETSTREAM_TRUSTED_PROXIES` is unset. Only enable when a sanitizing proxy controls all access to the collector. |
+
+[Trusted proxy configuration](docs/configuration.md#trusted-proxies-and-client-ip) · [GeoIP overrides](docs/deployment.md#geoip-database)
+
+### S3 credentials and Compose
+
+| Variable | Example default | Values and purpose |
+| --- | --- | --- |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Required for Hetzner. Local demo uses local-only credentials. | S3 credential pair. |
+| `AWS_SESSION_TOKEN` | Unset | Session token when using temporary environment credentials. |
+| `AWS_REGION`, `AWS_DEFAULT_REGION` | Hetzner location or `us-east-1` for RustFS | S3 signing region. |
+| `AWS_PROFILE` | SDK default profile | Named profile for shared AWS configuration. |
+| `AWS_EC2_METADATA_DISABLED` | `true` in the RustFS example | Set to `true` to skip EC2 instance metadata lookup. |
+| `HETZNER_BUCKET` | Required | Name of the private Hetzner bucket. |
+| `HETZNER_LOCATION` | `fsn1` in the Hetzner file | Region such as `fsn1`. Set it in the Hetzner quickstart’s `.env.hetzner`. |
+| `BUCKETSTREAM_COLLECTOR_PORT` | `8080` | Host port for the collector in the RustFS demo. |
+| `BUCKETSTREAM_DASHBOARD_PORT` | `8081` | Host port for the dashboard in the RustFS demo. |
+| `BUCKETSTREAM_BOOTSTRAP_FILE` | `./sites.example.json` | Host file mounted as the seed site array by the RustFS demo. |
+| `BUCKETSTREAM_STOP_GRACE_PERIOD` | `35s` | Docker stop timeout in the RustFS demo. Allow time for the shutdown flush and HTTP drain. |
+| `RUSTFS_IMAGE` | Digest pinned in `compose.yaml` | Object storage image for the local demo. |
+| `RUSTFS_PORT` | `19000` | Published loopback port of the demo object store. |
+| `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | Mapped from the local AWS credential pair | RustFS container credentials. Set the AWS variables in the demo to override them. |
+| `RUSTFS_CONSOLE_ENABLE` | `false` in the local demo | Controls the RustFS container’s web console. |
+
+### Build, development, and benchmarks
+
+| Variable | Default | Values and purpose |
+| --- | --- | --- |
+| `BUCKETSTREAM_API_TARGET` | `http://127.0.0.1:8081` | Upstream for the Vite dashboard proxy. |
+| `DUCKDB_LIB_DIR` | Build environment’s library search path | Directory containing the DuckDB shared library at build time. The Docker builder sets `/opt/duckdb`. |
+| `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` | Runtime loader defaults | Linux or macOS library search path for native builds. The image sets `LD_LIBRARY_PATH=/opt/duckdb`. |
+| `BENCHMARK_FLUSH_SECONDS` | `1` | Archive flush interval in the benchmark Compose stack. |
+| `BUCKETSTREAM_BIN` | `target/debug/bucketstream` | Binary used by the local restart proof. |
+| `BUCKETSTREAM_PROOF_PORT` | `18080` | Starting port for the restart proof. Its other listeners use the next three ports. |
+| `AWS_PAGER` | Cleared by the restart proof | AWS CLI pager setting used by the proof script. |
+
+[Deployment and tooling details](docs/configuration.md) · [Benchmark setup](benchmark/README.md)
+
+</details>

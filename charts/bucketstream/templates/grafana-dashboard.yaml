@@ -1,0 +1,42 @@
+{{- $dashboard := .Values.metrics.grafanaDashboard }}
+{{- if and .Values.metrics.enabled $dashboard.enabled }}
+{{- if not (has $dashboard.mode (list "configmap" "operator")) }}
+{{- fail "metrics.grafanaDashboard.mode must be configmap or operator" }}
+{{- end }}
+{{- $json := .Files.Get "dashboards/bucketstream.json" | replace (toJson "__BUCKETSTREAM_NAMESPACE__") (toJson .Release.Namespace) | replace (toJson "__BUCKETSTREAM_SERVICE__") (toJson (printf "%s-metrics" (include "bucketstream.name" .))) | replace (toJson "__BUCKETSTREAM_DATASOURCE__") (toJson $dashboard.datasourceUid) | replace (toJson "__BUCKETSTREAM_UID__") (toJson $dashboard.uid) }}
+{{- if eq $dashboard.mode "configmap" }}
+apiVersion: v1
+kind: ConfigMap
+{{- else }}
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+{{- end }}
+metadata:
+  name: {{ include "bucketstream.name" . }}-operations
+  namespace: {{ default .Release.Namespace $dashboard.namespace | quote }}
+  {{- with $dashboard.labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if or (eq $dashboard.mode "configmap") $dashboard.annotations }}
+  annotations:
+    {{- if eq $dashboard.mode "configmap" }}
+    grafana_folder: {{ $dashboard.folder | quote }}
+    {{- end }}
+    {{- with $dashboard.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- if eq $dashboard.mode "configmap" }}
+data:
+  bucketstream.json: |
+    {{- $json | nindent 4 }}
+{{- else }}
+spec:
+  instanceSelector: {{ toYaml (required "metrics.grafanaDashboard.instanceSelector is required for operator mode" $dashboard.instanceSelector) | nindent 4 }}
+  allowCrossNamespaceImport: {{ $dashboard.allowCrossNamespaceImport }}
+  folder: {{ $dashboard.folder | quote }}
+  resyncPeriod: {{ $dashboard.resyncPeriod }}
+  json: |
+    {{- $json | nindent 4 }}
+{{- end }}
+{{- end }}

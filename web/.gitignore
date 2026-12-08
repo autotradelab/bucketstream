@@ -1,0 +1,5 @@
+/node_modules/
+/dist/
+/tracker/.test-dist/
+.env.local
+.env.*.local

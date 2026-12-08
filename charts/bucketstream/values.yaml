@@ -1,0 +1,100 @@
+image:
+  repository: ghcr.io/autotradelab/bucketstream
+  tag: "" # Published commit SHA or version, required if digest is empty
+  digest: "" # Optional sha256 digest for an immutable deployment
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false # Enable only if the workload requires the default Kubernetes API token
+s3:
+  endpoint: "" # e.g. https://s3.eu-central-1.amazonaws.com
+  urlStyle: path # path for local S3-compatible servers; vhost for Hetzner
+  region: eu-central-1
+  archiveUri: "" # s3://your-private-bucket/events/
+  sitesUri: "" # s3://your-private-bucket/config/sites.json
+  existingSecret: "" # Optional Secret with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+sites: [] # Initial hostnames, e.g. [example.com, app.example.com]
+autoSetup: true
+siteAdmin: false
+trustedProxies: [] # Proxy IPs or CIDRs allowed to supply forwarded headers
+trustProxyHeaders: false # Legacy trust-any setting, used only when trustedProxies is empty
+clientIpHeader: x-real-ip
+flushSeconds: 30
+compactionSeconds: 900 # 0 disables compaction
+ducklakeCheckpoints: true
+retentionDays: 0 # 0 disables raw-to-daily rollups
+historyRetentionDays: 0 # 0 disables deletion of expired history
+shutdownSeconds: 20
+terminationGracePeriodSeconds: 35
+persistence:
+  ephemeral: false # Use pod-scoped storage with S3 checkpoints
+  size: 10Gi
+  storageClass: null # null uses the cluster default; "" disables dynamic provisioning
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+collector:
+  publicUrl: "" # Optional public HTTP(S) origin for the dashboard tracking setup
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    tls: []
+dashboard:
+  # Optional dashboard name and square logo URL.
+  branding: {}
+  # Optional origin JWT validation; requires Traefik with the jwt plugin installed.
+  access:
+    enabled: false
+    issuer: ""
+    audience: ""
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {} # Configure your ingress authentication here
+    tls: []
+# Additional environment variables (e.g. trusted proxy IP). No credentials in values.
+extraEnv: []
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Operational metrics use a separate internal listener; never added to either Ingress.
+metrics:
+  enabled: false
+  port: 9090
+  service:
+    annotations: {}
+  serviceMonitor:
+    enabled: false # Requires Prometheus Operator CRDs already installed
+    namespace: "" # Empty uses the release namespace
+    labels: {} # e.g. {release: kube-prometheus-stack} to match Prometheus selectors
+    annotations: {}
+    interval: 30s
+    scrapeTimeout: 10s
+    relabelings: []
+    metricRelabelings: []
+  grafanaDashboard:
+    enabled: false
+    mode: configmap # configmap (Grafana sidecar) or operator (GrafanaDashboard CR)
+    namespace: "" # Empty uses the release namespace; independent of metrics namespace
+    uid: bucketstream-operations
+    datasourceUid: prometheus # Existing Grafana Prometheus datasource UID
+    labels:
+      grafana_dashboard: "1"
+    annotations: {}
+    folder: Bucketstream
+    # Operator mode requires Grafana Operator CRDs already installed.
+    instanceSelector:
+      matchLabels:
+        dashboards: grafana
+    allowCrossNamespaceImport: false
+    resyncPeriod: 5m

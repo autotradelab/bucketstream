@@ -1,0 +1,28 @@
+name: Tracker
+on:
+  pull_request:
+    paths: ['web/**', 'Dockerfile', '.github/workflows/tracker.yaml']
+  push:
+    branches: [main]
+    paths: ['web/**', 'Dockerfile', '.github/workflows/tracker.yaml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned pnpm
+        working-directory: web
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web run check
+      - name: Run dashboard tests
+        run: node --test web/test/*.test.ts
+      - run: pnpm --dir web run test:tracker
+      - name: Check committed tracker matches its TypeScript source
+        run: git diff --exit-code -- web/public/tracker.js
+      - run: pnpm --dir web run build

@@ -1,0 +1,6 @@
+Bucketstream uses one writer and a retained PVC. Do not scale above one replica.
+Collector: {{ include "bucketstream.name" . }}-collector:80 -> 8080
+Dashboard: {{ include "bucketstream.name" . }}-dashboard:80 -> 8081
+Protect dashboard access with your ingress authentication or access gateway.
+The application does not authenticate dashboard/report requests.
+See charts/bucketstream/README.md for verification and website integration.

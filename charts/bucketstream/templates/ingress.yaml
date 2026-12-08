@@ -1,0 +1,41 @@
+{{- range $name := list "collector" "dashboard" }}
+{{- $ingress := (index $.Values $name).ingress }}
+{{- if $ingress.enabled }}
+{{- $annotations := deepCopy ($ingress.annotations | default dict) }}
+{{- if and (eq $name "dashboard") $.Values.dashboard.access.enabled }}
+{{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
+{{- $access := printf "%s-%s-access@kubernetescrd" $.Release.Namespace (include "bucketstream.name" $) }}
+{{- $existing := index $annotations $key | default "" }}
+{{- if $existing }}
+{{- $access = printf "%s,%s" $existing $access }}
+{{- end }}
+{{- $_ := set $annotations $key $access }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "bucketstream.name" $ }}-{{ $name }}
+  {{- with $annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with $ingress.tls }}
+  tls: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ required (printf "%s.ingress.host is required" $name) $ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "bucketstream.name" $ }}-{{ $name }}
+                port:
+                  number: 80
+{{- end }}
+{{- end }}

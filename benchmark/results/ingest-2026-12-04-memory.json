@@ -1,0 +1,260 @@
+{
+  "old": {
+    "idleMiB": 173.9,
+    "sampledMaxMiB": 398.2,
+    "vmAvailableKiB": 9909320,
+    "stages": [
+      {
+        "workers": 8,
+        "start": 0,
+        "end": 30
+      },
+      {
+        "workers": 64,
+        "start": 30.990000009536743,
+        "end": 61
+      },
+      {
+        "workers": 256,
+        "start": 61.980000019073486,
+        "end": 92
+      }
+    ],
+    "points": [
+      {
+        "seconds": -1,
+        "mib": 173.9
+      },
+      {
+        "seconds": 3,
+        "mib": 203.9
+      },
+      {
+        "seconds": 7,
+        "mib": 208
+      },
+      {
+        "seconds": 11,
+        "mib": 219.1
+      },
+      {
+        "seconds": 15,
+        "mib": 227.5
+      },
+      {
+        "seconds": 19,
+        "mib": 235.4
+      },
+      {
+        "seconds": 23,
+        "mib": 252.9
+      },
+      {
+        "seconds": 27,
+        "mib": 255.3
+      },
+      {
+        "seconds": 31,
+        "mib": 264.7
+      },
+      {
+        "seconds": 35,
+        "mib": 305.7
+      },
+      {
+        "seconds": 39,
+        "mib": 339.3
+      },
+      {
+        "seconds": 43,
+        "mib": 308.9
+      },
+      {
+        "seconds": 47,
+        "mib": 353.7
+      },
+      {
+        "seconds": 51,
+        "mib": 343.8
+      },
+      {
+        "seconds": 55,
+        "mib": 327.5
+      },
+      {
+        "seconds": 59,
+        "mib": 331.3
+      },
+      {
+        "seconds": 64,
+        "mib": 366.8
+      },
+      {
+        "seconds": 68,
+        "mib": 320.5
+      },
+      {
+        "seconds": 72,
+        "mib": 393.9
+      },
+      {
+        "seconds": 76,
+        "mib": 361.3
+      },
+      {
+        "seconds": 80,
+        "mib": 387.6
+      },
+      {
+        "seconds": 84,
+        "mib": 380.1
+      },
+      {
+        "seconds": 88,
+        "mib": 398.2
+      },
+      {
+        "seconds": 92,
+        "mib": 360.6
+      },
+      {
+        "seconds": 94,
+        "mib": 372.6
+      }
+    ],
+    "capturedAt": "2026-12-04T21:27:26+01:00",
+    "hostFreePercentage": 42,
+    "dockerEngine": "Docker Engine 29.9.3, cgroup v2, 10 CPUs, 12526305280 bytes RAM"
+  },
+  "current": {
+    "idleMiB": 534.6,
+    "sampledMaxMiB": 797,
+    "vmAvailableKiB": 9655068,
+    "stages": [
+      {
+        "workers": 8,
+        "start": 0,
+        "end": 30
+      },
+      {
+        "workers": 64,
+        "start": 30.990000009536743,
+        "end": 61
+      },
+      {
+        "workers": 256,
+        "start": 61.980000019073486,
+        "end": 92
+      }
+    ],
+    "points": [
+      {
+        "seconds": -7,
+        "mib": 534.6
+      },
+      {
+        "seconds": -2,
+        "mib": 606.6
+      },
+      {
+        "seconds": 2,
+        "mib": 653.2
+      },
+      {
+        "seconds": 6,
+        "mib": 661
+      },
+      {
+        "seconds": 10,
+        "mib": 675.5
+      },
+      {
+        "seconds": 14,
+        "mib": 690.7
+      },
+      {
+        "seconds": 18,
+        "mib": 693.5
+      },
+      {
+        "seconds": 22,
+        "mib": 701.3
+      },
+      {
+        "seconds": 26,
+        "mib": 699
+      },
+      {
+        "seconds": 30,
+        "mib": 704.6
+      },
+      {
+        "seconds": 34,
+        "mib": 725.8
+      },
+      {
+        "seconds": 38,
+        "mib": 770.1
+      },
+      {
+        "seconds": 42,
+        "mib": 701.1
+      },
+      {
+        "seconds": 46,
+        "mib": 743.3
+      },
+      {
+        "seconds": 50,
+        "mib": 778.3
+      },
+      {
+        "seconds": 54,
+        "mib": 768.4
+      },
+      {
+        "seconds": 58,
+        "mib": 750.8
+      },
+      {
+        "seconds": 62,
+        "mib": 754.7
+      },
+      {
+        "seconds": 66,
+        "mib": 795.3
+      },
+      {
+        "seconds": 70,
+        "mib": 759.3
+      },
+      {
+        "seconds": 74,
+        "mib": 786.5
+      },
+      {
+        "seconds": 78,
+        "mib": 786.4
+      },
+      {
+        "seconds": 82,
+        "mib": 751.5
+      },
+      {
+        "seconds": 87,
+        "mib": 797
+      },
+      {
+        "seconds": 91,
+        "mib": 758.3
+      },
+      {
+        "seconds": 94,
+        "mib": 774.8
+      }
+    ],
+    "capturedAt": "2026-12-04T21:29:07+01:00",
+    "hostFreePercentage": 44,
+    "dockerEngine": "Docker Engine 29.9.3, cgroup v2, 10 CPUs, 12526305280 bytes RAM"
+  }
+}

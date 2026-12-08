@@ -1,0 +1,276 @@
+# Install Bucketstream with Helm
+
+The chart deploys a single-replica StatefulSet, a retained 10Gi PVC, separate
+ClusterIP services for collector and dashboard, and optional separate ingresses.
+The container serves both the Rust API and compiled dashboard; Node is not needed.
+No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
+
+## Prepare
+
+1. Publish an image. The repository's Container workflow builds amd64 and arm64
+   images to `ghcr.io/autotradelab/bucketstream` on pushes to `main`, version tags,
+   or manual dispatch, using native builders. Use the full published commit SHA
+   as `image.tag` for the combined image, or `<SHA>-amd64` / `<SHA>-arm64` to
+   deploy one architecture as soon as its individual build is published.
+   To deploy an immutable image reference, set `image.digest` to the published
+   manifest's `sha256:…` digest. This takes precedence over `image.tag`.
+   Alternatively build and push to your own registry:
+
+   ```sh
+   docker buildx build --platform linux/amd64,linux/arm64 \
+     -t YOUR_REGISTRY/bucketstream:YOUR_TAG --push .
+   ```
+
+2. Create a private S3 bucket (or use your existing S3-compatible service).
+   The chart requires an existing bucket. Scope GetObject and PutObject to the
+   archive prefix and grant DeleteObject there when retention cleanup is enabled.
+   Grant ListBucket on the bucket and GetObject on the site manifest key. Add
+   PutObject on the manifest key for auto-setup or site administration.
+   For Hetzner set `s3.region: fsn1`, `s3.urlStyle: vhost`, and endpoint
+   `https://fsn1.your-objectstorage.com`. The same URL style is used by the Rust
+   manifest client and DuckDB archive client. Keep the manifest bucket unversioned:
+   Hetzner does not support conditional PUT on versioned buckets. The endpoint
+   must support conditional writes for manifest creation/administration. Keep TLS
+   enabled for remote storage. Use a dedicated prefix and PVC per installation.
+
+3. Supply credentials through workload identity (`serviceAccount.annotations`
+   or an existing `serviceAccount.name` with `create: false`) or a pre-existing
+   Kubernetes Secret named by `s3.existingSecret`. Secret keys must be
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (optionally `AWS_SESSION_TOKEN`).
+   Use your secret manager; do not put credentials in Helm values. Private images
+   also need an existing registry secret in `imagePullSecrets`.
+   The Pod skips automounting the default Kubernetes API token. If your identity
+   integration requires that specific token, set
+   `serviceAccount.automountServiceAccountToken: true`.
+
+4. Copy `values-production.example.yaml` to your deployment repo and replace the
+   image tag, bucket, ingress class, and hostnames. Provision DNS and TLS secrets
+   using your cluster's normal certificate process. Protect the entire dashboard
+   hostname with your ingress authentication or access gateway before enabling its
+   ingress. Restrict direct access to the dashboard Service and Pod port to the
+   gateway and trusted operators. Bucketstream has no application-level dashboard authentication.
+   Collector traffic must remain anonymous. Disable shared caching on report APIs.
+   Site administration defaults to disabled; if enabled, all dashboard users can
+   create sites, so restrict access to administrators.
+
+## Install
+
+From the repository root:
+
+```sh
+helm upgrade --install bucketstream ./charts/bucketstream \
+  --namespace bucketstream --create-namespace \
+  -f values-production.yaml --wait --timeout 10m
+```
+
+This release's services are `bucketstream-bucketstream-collector:80` (target 8080)
+and `bucketstream-bucketstream-dashboard:80` (target 8081). You can route to them
+with your existing Gateway or ingress configuration instead of enabling chart
+ingresses. Default values expose neither service outside the cluster.
+
+`sites: [example.com, app.example.com]` creates a site for each hostname when the S3 manifest is missing. Each canonical hostname becomes its site ID. Existing manifests retain their stored IDs. After first startup, set `autoSetup: false`; add sites using
+the protected dashboard with `siteAdmin: true`, or manage the manifest separately
+and restart the pod to reload it. List application subdomains separately. The bare hostname also covers its `www` alias.
+
+For a reverse proxy or ingress, list the proxy addresses that connect directly to Bucketstream and any trusted upstream hops. For Cloudflare, select `cf-connecting-ip` and ensure your ingress preserves it from Cloudflare only.
+
+```yaml
+trustedProxies: ["192.0.2.10", "10.10.0.0/24"]
+clientIpHeader: x-forwarded-for
+```
+
+Replace the example addresses with your own proxy IPs or CIDRs. Bucketstream skips trusted proxies from right to left when reading `X-Forwarded-For`. [Trusted proxy settings](../../docs/configuration.md#trusted-proxies-and-client-ip)
+
+## Collector rate limiting
+
+Collector rate limiting is off by default. To enable it, configure trusted proxy headers for your ingress and set `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND` through `extraEnv`. The quota is shared across sites for each client IP. Tune bursts with `BUCKETSTREAM_INGEST_IP_BURST`. [Collector API behavior](../../docs/tracking.md#send-events)
+
+## Verify and integrate the website
+
+```sh
+kubectl -n bucketstream rollout status statefulset/bucketstream-bucketstream
+curl -fsS https://collect.example.com/readyz
+curl -fsS https://collect.example.com/api/event \
+  -H 'Content-Type: application/json' \
+  -d '{"domain":"example.com","name":"deployment_check","url":"https://example.com/"}'
+```
+
+Open the protected dashboard and verify the event, then verify historical totals
+after an archive tick. During the pilot, delete the pod normally and confirm
+counts recover from the retained PVC and S3. Also exercise recovery after an S3
+outage before relying on the installation. Monitor pod restarts, disk use, archive
+errors, and collection 503 responses. Adjust resource limits based on actual load.
+
+Add this once to the website's shared HTML layout:
+
+```html
+<script defer src="https://collect.example.com/tracker.js"
+        data-domain="example.com"></script>
+```
+
+Allow the collector in the website's CSP `script-src` and `connect-src`. The
+tracker records initial pageviews and client-side path changes. After the tracker
+loads, call `window.bucketstream.track("signup")` for custom events. Validate one
+navigation and one custom event in the dashboard before rolling out site-wide.
+Do not embed the protected report API in public frontend code; an in-app analytics
+view needs your application's backend authorization and site scoping.
+
+## Operations
+
+Set `retentionDays: 90` to opt in to daily rollups and raw event cleanup after 90 complete UTC days. Set `historyRetentionDays: 180` to additionally discard history older than 180 complete UTC days. Both values default to `0`, which disables the corresponding policy. See [Roll up older events](../../docs/deployment.md#roll-up-older-events) for report coverage and snapshot cleanup.
+
+Keep exactly one replica. Do not run a second release against the same archive
+and local state. Updates drain the old pod before starting the replacement, with
+a short collection gap. The default 35-second termination grace exceeds the
+20-second archive shutdown budget plus the five-second HTTP shutdown window.
+
+PVCs are retained on uninstall. Reinstall with the same release name and namespace
+to reuse the claim. Back up local spool/catalog consistently as well as S3; S3
+alone cannot recover acknowledged events that have not yet been archived. Exclude
+the rotating `visitor-key` from long-lived backups. Do not force-delete an old pod
+or its PVC while its process could still be running. StatefulSet volume template
+size/class changes require explicit storage administration rather than a routine
+Helm upgrade. This chart requires Kubernetes 1.32+ for the explicit stable PVC
+retention policy.
+
+To render without deploying:
+
+```sh
+helm lint ./charts/bucketstream -f values-production.yaml
+helm template bucketstream ./charts/bucketstream -f values-production.yaml
+```
+
+## Canonical www hostnames
+
+Each website owns one hostname. Register `example.com` once for both `example.com` and `www.example.com`. Register other subdomains, such as `app.example.com`, as separate sites. Reports include historical rows stored under the www alias.
+
+## Prometheus and Grafana
+
+Everything is disabled by default. Enable only the pieces used by your cluster:
+
+```yaml
+metrics:
+  enabled: true
+  port: 9090
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack # Match your Prometheus serviceMonitorSelector
+    interval: 30s
+    scrapeTimeout: 10s
+  grafanaDashboard:
+    enabled: true
+    mode: configmap
+    datasourceUid: prometheus # UID of an existing Grafana Prometheus datasource
+    labels:
+      grafana_dashboard: "1" # Match your Grafana dashboard sidecar selector
+    folder: Bucketstream
+```
+
+Enabling metrics adds a separate listener and ClusterIP Service named
+`<release>-bucketstream-metrics`. Neither Ingress exposes it. No authentication is
+provided on this listener; use your cluster's network policy to limit access as
+needed. `metrics.service.annotations` supports custom scraping/discovery systems.
+To disable everything, set `metrics.enabled`, `metrics.serviceMonitor.enabled`,
+and `metrics.grafanaDashboard.enabled` to `false`. The chart rejects enabled
+monitoring resources when the exporter is disabled.
+
+The optional **ServiceMonitor** requires Prometheus Operator and its CRDs to be
+installed beforehand; this chart does not install monitoring operators.
+`serviceMonitor.namespace` can place it in your monitoring namespace while its
+namespace selector still targets the application's namespace. Ensure Prometheus
+selects both that namespace and the ServiceMonitor labels. `relabelings` and
+`metricRelabelings` are configurable. Keep `scrapeTimeout` at or below `interval`.
+Without an operator, configure Prometheus to scrape the metrics Service's named
+`metrics` port at `/metrics`. For the supplied dashboard, retain/add target labels
+`namespace`, `service`, and `pod` (ServiceMonitor supplies these automatically).
+
+**ConfigMap mode** creates `<release>-bucketstream-operations` containing
+`bucketstream.json`. Grafana must already have a dashboard sidecar watching the
+configured labels and namespace. `grafanaDashboard.namespace` changes where the
+ConfigMap is created. For folder placement, configure the sidecar's folder
+annotation as `grafana_folder` (for the Grafana Helm chart,
+`sidecar.dashboards.folderAnnotation: grafana_folder` and
+`sidecar.dashboards.provider.foldersFromFilesStructure: true`). Additional
+ConfigMap annotations can be supplied via `grafanaDashboard.annotations`.
+
+**Operator mode** creates a `GrafanaDashboard` resource containing the dashboard
+JSON directly:
+
+```yaml
+metrics:
+  enabled: true
+  grafanaDashboard:
+    enabled: true
+    mode: operator
+    datasourceUid: prometheus
+    instanceSelector:
+      matchLabels:
+        dashboards: grafana # Match labels on your Grafana resource
+    allowCrossNamespaceImport: false
+    resyncPeriod: 5m
+```
+
+Install Grafana Operator and its `grafana.integreatly.org/v1beta1` CRDs first.
+`namespace`, `folder`, `instanceSelector`, and `allowCrossNamespaceImport` control
+placement and Grafana selection. Dashboard changes update the resource directly;
+`resyncPeriod` also controls periodic reconciliation. No dashboard ConfigMap is
+created in operator mode, avoiding duplicate sidecar imports.
+See the [operator dashboard examples](https://grafana.github.io/grafana-operator/docs/examples/dashboard/).
+
+The dashboard has datasource, namespace, Service, and pod selectors. Its initial
+namespace/Service are filled from the release; `datasourceUid` sets the initial
+datasource. `uid` defaults to `bucketstream-operations`: use different UIDs for
+separate dashboards in the same Grafana, or provision one dashboard and switch
+between releases using its selectors.
+
+Panels cover HTTP status codes and latency, ingestion outcomes, queue/spool
+capacity, backlog age, archive throughput/errors/maintenance, manifest S3 calls,
+report concurrency/cache, and Kubernetes CPU/memory/PVC use. Resource panels need
+kubelet/cAdvisor and kube-state-metrics; they can be empty on a minimal Prometheus
+installation. S3 manifest metrics exclude DuckDB/DuckLake archive wire requests:
+archive panels show application storage pressure. See the
+[metric definitions and limitations](../../docs/deployment.md#operational-metrics).
+
+Check locally without exposing an Ingress:
+
+```sh
+kubectl -n bucketstream port-forward svc/bucketstream-bucketstream-metrics 9090:9090
+curl -fsS http://127.0.0.1:9090/metrics
+```
+
+### Dashboard branding
+
+Set either field in the installation values and run Helm upgrade. The name and
+square logo appear in the dashboard breadcrumb and browser tab. The site
+switcher continues to show each tracked hostname and its favicon.
+
+```yaml
+dashboard:
+  branding:
+    name: Example Analytics
+    logo: https://your-brand.example/assets/mark.svg
+```
+
+Outside Helm, mount a JSON file with the same `name` and `logo` keys at
+`/opt/bucketstream/dashboard/branding.json` in the container (or in the
+configured dashboard directory). A logo can also be a path served by the
+dashboard origin. Omitted fields use the Bucketstream name or mark.
+
+### Splitting a multi-host site
+
+The existing S3 manifest takes precedence over Helm bootstrap values. Capture
+per-host stats and breakdowns, stop the writer, and back up the manifest,
+SQLite spool, DuckLake catalog, and archive together. Rehearse on an isolated
+copy before touching production.
+
+Keep the old ID for one hostname and assign distinct IDs to the others.
+Keep a `www` alias with its corresponding hostname. For each moved hostname,
+update its site ID for both bare and `www` rows in SQLite `pending`,
+`accepted_ids`, and `live_counts`, and in each DuckLake archive table with
+both `site` and `host`. Use a transaction in each store and preserve sequence
+numbers and watermarks. Review any group-level goals and funnels.
+
+Install the split manifest after both stores are ready. Verify each site's
+reports and combined totals against the captured baseline before reopening
+ingestion.

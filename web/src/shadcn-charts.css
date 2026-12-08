@@ -1,0 +1,87 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components/ui/chart.tsx";
+@source "./components/TrafficChart.tsx";
+@source "./components/AnalyticsConcept.tsx";
+@source "./components/AnalyticsPanel.tsx";
+@source "./components/AppFooter.tsx";
+@source "./components/Licenses.tsx";
+@source "./components/SetupDialog.tsx";
+@source "./components/AddSite.tsx";
+@source "./components/TrackingSetup.tsx";
+@source "./components/SiteSettings.tsx";
+@source "./components/Funnels.tsx";
+@source "./components/SiteOverview.tsx";
+@source "./App.tsx";
+@source "./components/WebsiteReport.tsx";
+@source "./components/RankedBarChart.tsx";
+@source "./components/ui/map.tsx";
+@source "./components/WorldMap.tsx";
+
+@theme inline {
+  --color-background: var(--color-background-card);
+  --color-foreground: var(--color-text-primary);
+  --color-muted: var(--color-background-muted);
+  --color-muted-foreground: var(--color-text-secondary);
+  --color-border: var(--color-border-emphasized);
+  --color-popover: var(--color-background-popover);
+  --color-popover-foreground: var(--color-text-primary);
+  --color-ring: var(--color-icon-blue);
+}
+
+@source "./components/WebsiteHeader.tsx";
+
+@media screen {
+  .dashboard-shell {
+    background-color: rgb(240 240 236);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dashboard-shell :where(*):has(.dashboard-frame),
+  .dashboard-shell .dashboard-frame {
+    background-color: transparent;
+  }
+
+  .dashboard-sections > :not(.dashboard-header, footer, h2) {
+    background-color: var(--color-background-card);
+    border-radius: var(--radius-xl);
+    padding: clamp(0.65rem, 1.8vw, 1.5rem);
+    min-width: 0;
+  }
+}
+
+.website-header .website-switcher {
+  max-width: 100%;
+  font-size: clamp(1.05rem, 2vw, 1.5rem);
+  font-weight: 600;
+}
+
+.product-home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  gap: 0.45rem;
+  color: #182844;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.product-home img {
+  flex: none;
+  object-fit: contain;
+}
+.product-home::after {
+  content: "";
+  height: 1.25rem;
+  margin-inline-start: 0.5rem;
+  border-inline-end: 1px solid var(--color-border-emphasized);
+  transform: rotate(15deg);
+}
+.product-home:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
