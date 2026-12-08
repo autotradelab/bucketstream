@@ -15,7 +15,7 @@ use crate::config::{
     INGEST_QUEUE_CAPACITY, MAX_PENDING_EVENTS, REALTIME_WINDOW_SECONDS, SESSION_IDLE_SECONDS,
     SPOOL_BATCH_DELAY, SPOOL_COMMIT_BATCH_SIZE, SQLITE_BUSY_TIMEOUT,
 };
-use crate::model::{Event, EventId, Hostname, Sequence, SiteId, UnixSecond};
+use crate::model::{Event, EventId, EventName, Hostname, Sequence, SiteId, UnixSecond};
 use crate::telemetry::{Acquisition, Details, SessionId};
 
 const RETRY_WINDOW_SECONDS: i64 = 15 * 60;
@@ -358,7 +358,12 @@ fn store(
         "INSERT INTO live_counts VALUES (?1,?2,?3,1,?4)
          ON CONFLICT(site,host,received_second) DO UPDATE SET
          events = events+1, pageviews = pageviews+excluded.pageviews",
-        params![site, host, event.received.0, i64::from(name == "pageview")],
+        params![
+            site,
+            host,
+            event.received.0,
+            i64::from(name == EventName::PAGEVIEW)
+        ],
     )?;
     Ok(Outcome::Stored)
 }
@@ -466,7 +471,7 @@ pub fn batch(db: &Connection, limit: i64) -> Result<Vec<(Sequence, Event)>> {
                 id: EventId(Uuid::from_slice(&row.get::<_, Vec<u8>>(1)?)?),
                 site: SiteId::try_from(row.get::<_, String>(2)?)?,
                 host: Hostname::try_from(row.get::<_, String>(3)?)?,
-                name: crate::model::EventName::try_from(row.get::<_, String>(4)?)?,
+                name: EventName::try_from(row.get::<_, String>(4)?)?,
                 path: row.get(5)?,
                 received: UnixSecond(row.get(6)?),
                 details: row.get(7)?,

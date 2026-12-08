@@ -17,6 +17,7 @@ use crate::{
         DUCKLAKE_CATALOG_FILE, MAX_COMPACTION_FILES, UTC_DAY_SECONDS,
     },
     model::{Sequence, UnixSecond},
+    reporting::metric_sql,
     spool,
 };
 
@@ -28,6 +29,24 @@ pub struct Archive {
 }
 
 impl Archive {
+    #[cfg(test)]
+    pub(crate) fn for_test(root: Option<Connection>) -> Result<Self> {
+        Ok(Self {
+            data_dir: PathBuf::new(),
+            config: ArchiveConfig {
+                data_path: url::Url::parse("s3://test/events/")?,
+                endpoint: url::Url::parse("http://localhost:9000")?,
+                url_style: "path",
+                interval: Duration::from_secs(30),
+                compaction_interval: None,
+                retention_days: 0,
+                history_retention_days: 0,
+            },
+            root: Mutex::new(root),
+            retention_commit: RwLock::new(()),
+        })
+    }
+
     pub fn connection(&self) -> Result<Connection> {
         let mut root = self
             .root
@@ -305,13 +324,13 @@ pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Con
          );"
     ))
     .context("initialize the DuckLake archive")?;
-    db.execute_batch(include_str!("event_columns.sql"))
+    db.execute_batch(include_str!("sql/schema/event_columns.sql"))
         .context("initialize typed event columns")?;
-    db.execute_batch(include_str!("retention_schema.sql"))
+    db.execute_batch(include_str!("sql/schema/retention_schema.sql"))
         .context("initialize archive retention tables")?;
-    db.execute_batch(include_str!("recent_summary_schema.sql"))
+    db.execute_batch(include_str!("sql/schema/recent_summary_schema.sql"))
         .context("initialize recent daily archive summaries")?;
-    db.execute_batch(include_str!("recent_breakdown_schema.sql"))
+    db.execute_batch(include_str!("sql/schema/recent_breakdown_schema.sql"))
         .context("initialize recent breakdown summaries")?;
     let compression_configured: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM archive.options()
@@ -326,12 +345,14 @@ pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Con
         )
         .context("configure session-summary compression")?;
     }
-    db.execute_batch(include_str!("recent_page_prefix_schema.sql"))
+    db.execute_batch(include_str!("sql/schema/recent_page_prefix_schema.sql"))
         .context("initialize daily page prefixes")?;
-    db.execute_batch(include_str!("recent_report_scope_schema.sql"))
+    db.execute_batch(include_str!("sql/schema/recent_report_scope_schema.sql"))
         .context("initialize daily report counts")?;
-    db.execute_batch(include_str!("recent_prefix_shortlist_schema.sql"))
-        .context("initialize daily page prefix shortlist")?;
+    db.execute_batch(include_str!(
+        "sql/schema/recent_prefix_shortlist_schema.sql"
+    ))
+    .context("initialize daily page prefix shortlist")?;
     reconcile_summary_coverage(&mut db).context("verify archive summary coverage")?;
     Ok(db)
 }
@@ -449,7 +470,7 @@ fn flush_batch(
 
     let tx = lake.transaction()?;
     // Only canonicalize losslessly. Historical strings retain their original distinct identity.
-    let count = tx.execute(include_str!("archive_events.sql"), [])?;
+    let count = tx.execute(include_str!("sql/ingest/archive_events.sql"), [])?;
     ensure!(
         count == events.len(),
         "archive wrote {count} of {} events",
@@ -460,18 +481,19 @@ fn flush_batch(
          SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_daily_state)",
         [],
     )?;
-    tx.execute(include_str!("recent_summary.sql"), [last.0])?;
+    tx.execute(
+        &metric_sql(include_str!("sql/summaries/recent_summary.sql")),
+        [last.0],
+    )?;
     tx.execute(
         "INSERT INTO archive.recent_breakdown_state
          SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_breakdown_state)",
         [],
     )?;
     tx.execute(
-        concat!(
-            include_str!("recent_breakdown_events.sql"),
-            include_str!("pageview_columns.sql"),
-            include_str!("page_dimensions.sql"),
-            include_str!("recent_breakdown_counts.sql")
+        &crate::reporting::sql::summary_counts(
+            include_str!("sql/summaries/recent_breakdown_events.sql"),
+            include_str!("sql/summaries/recent_breakdown_counts.sql"),
         ),
         [last.0],
     )?;
@@ -480,19 +502,28 @@ fn flush_batch(
          SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_session_state)",
         [],
     )?;
-    tx.execute(include_str!("recent_session_metrics.sql"), [last.0])?;
+    tx.execute(
+        &metric_sql(include_str!("sql/summaries/recent_session_metrics.sql")),
+        [last.0],
+    )?;
     tx.execute(
         "INSERT INTO archive.recent_visitor_state
          SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_visitor_state)",
         [],
     )?;
-    tx.execute(include_str!("recent_daily_visitors.sql"), [last.0])?;
+    tx.execute(
+        include_str!("sql/summaries/recent_daily_visitors.sql"),
+        [last.0],
+    )?;
     tx.execute("DELETE FROM archive.recent_visitor_progress", [])?;
     tx.execute(
         "INSERT INTO archive.recent_visitor_progress VALUES (?)",
         [last.0],
     )?;
-    tx.execute(include_str!("recent_session_pages.sql"), [last.0])?;
+    tx.execute(
+        &metric_sql(include_str!("sql/summaries/recent_session_pages.sql")),
+        [last.0],
+    )?;
     tx.execute("DELETE FROM archive.recent_summary_progress", [])?;
     tx.execute(
         "INSERT INTO archive.recent_summary_progress VALUES (?)",
@@ -506,14 +537,14 @@ fn flush_batch(
          FROM stage;",
     )?;
     tx.execute(
-        concat!(
+        &metric_sql(concat!(
             "CREATE TEMP TABLE page_prefix_batch AS ",
-            include_str!("recent_page_prefixes.sql")
-        ),
+            include_str!("sql/summaries/recent_page_prefixes.sql")
+        )),
         [last.0],
     )?;
-    tx.execute_batch(include_str!("store_page_prefixes.sql"))?;
-    tx.execute_batch(include_str!("recent_prefix_shortlist.sql"))?;
+    tx.execute_batch(include_str!("sql/summaries/store_page_prefixes.sql"))?;
+    tx.execute_batch(include_str!("sql/summaries/recent_prefix_shortlist.sql"))?;
     tx.execute_batch("DROP TABLE page_prefix_batch;")?;
     tx.execute(
         "UPDATE archive.recent_prefix_shortlist_progress SET last_seq = ?",
@@ -542,7 +573,10 @@ fn flush_batch(
                 json_extract_string(details, '$.referrer_host_recorded') = 'true' AS referrer_recorded
          FROM stage;",
     )?;
-    tx.execute(include_str!("recent_report_scope.sql"), [last.0])?;
+    tx.execute(
+        include_str!("sql/summaries/recent_report_scope.sql"),
+        [last.0],
+    )?;
     tx.execute(
         "UPDATE archive.recent_report_scope_progress SET last_seq = ?",
         [last.0],
@@ -647,11 +681,9 @@ fn retain_day(
         previous.before
     } else {
         tx.execute(
-            concat!(
-                include_str!("retention_events.sql"),
-                include_str!("pageview_columns.sql"),
-                include_str!("page_dimensions.sql"),
-                include_str!("retention_counts.sql"),
+            &crate::reporting::sql::summary_counts(
+                include_str!("sql/retention/retention_events.sql"),
+                include_str!("sql/retention/retention_counts.sql"),
             ),
             params![day, end],
         )
@@ -781,20 +813,7 @@ mod tests {
 
     #[test]
     fn poisoned_archive_locks_return_errors() -> Result<()> {
-        let archive = Archive {
-            data_dir: PathBuf::new(),
-            config: ArchiveConfig {
-                data_path: url::Url::parse("s3://test/events/")?,
-                endpoint: url::Url::parse("http://localhost:9000")?,
-                url_style: "path",
-                interval: Duration::from_secs(30),
-                compaction_interval: None,
-                retention_days: 0,
-                history_retention_days: 0,
-            },
-            root: Mutex::new(None),
-            retention_commit: RwLock::new(()),
-        };
+        let archive = Archive::for_test(None)?;
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _root = archive.root.lock().unwrap();
             let _retention = archive.retention_commit.write().unwrap();
@@ -820,7 +839,7 @@ mod tests {
              CREATE TABLE stage (seq BIGINT, event_id VARCHAR, site VARCHAR, host VARCHAR,
                  name VARCHAR, path VARCHAR, received_second BIGINT, details VARCHAR);",
         )?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         let event = |name: &str| -> Result<_> {
             Ok(crate::model::Event {
                 id: crate::model::EventId(uuid::Uuid::nil()),
@@ -853,15 +872,15 @@ mod tests {
         assert_eq!(watermark(&lake)?, Sequence(0));
         assert_eq!(count(&lake, "SELECT count(*) FROM archive.events")?, 0);
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
             &concat!(
-                include_str!("recent_breakdown_schema.sql"),
-                include_str!("recent_page_prefix_schema.sql"),
-                include_str!("recent_report_scope_schema.sql"),
-                include_str!("recent_prefix_shortlist_schema.sql")
+                include_str!("sql/schema/recent_breakdown_schema.sql"),
+                include_str!("sql/schema/recent_page_prefix_schema.sql"),
+                include_str!("sql/schema/recent_report_scope_schema.sql"),
+                include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
@@ -1062,23 +1081,23 @@ mod tests {
                 (4, 'one', 'a.test', '/', 'pageview', 86400, NULL);",
         )?;
         lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         lake.execute_batch(
             "UPDATE archive.events SET typed_event = true, details = NULL,
                     source = 'Small blog', browser = 'Firefox',
                     legacy_visitor_id = 'v1', legacy_session_id = 's1' WHERE seq = 2;",
         )?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
             &concat!(
-                include_str!("recent_breakdown_schema.sql"),
-                include_str!("recent_page_prefix_schema.sql"),
-                include_str!("recent_report_scope_schema.sql"),
-                include_str!("recent_prefix_shortlist_schema.sql")
+                include_str!("sql/schema/recent_breakdown_schema.sql"),
+                include_str!("sql/schema/recent_page_prefix_schema.sql"),
+                include_str!("sql/schema/recent_report_scope_schema.sql"),
+                include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
@@ -1104,17 +1123,17 @@ mod tests {
         );
 
         lake.execute("DROP TABLE archive.retention_state", [])?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
             &concat!(
-                include_str!("recent_breakdown_schema.sql"),
-                include_str!("recent_page_prefix_schema.sql"),
-                include_str!("recent_report_scope_schema.sql"),
-                include_str!("recent_prefix_shortlist_schema.sql")
+                include_str!("sql/schema/recent_breakdown_schema.sql"),
+                include_str!("sql/schema/recent_page_prefix_schema.sql"),
+                include_str!("sql/schema/recent_report_scope_schema.sql"),
+                include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
@@ -1177,12 +1196,12 @@ mod tests {
              INSERT INTO archive.events VALUES (1, 0), (2, 86400);",
         )?;
         let schema = concat!(
-            include_str!("retention_schema.sql"),
-            include_str!("recent_summary_schema.sql"),
-            include_str!("recent_breakdown_schema.sql"),
-            include_str!("recent_page_prefix_schema.sql"),
-            include_str!("recent_report_scope_schema.sql"),
-            include_str!("recent_prefix_shortlist_schema.sql"),
+            include_str!("sql/schema/retention_schema.sql"),
+            include_str!("sql/schema/recent_summary_schema.sql"),
+            include_str!("sql/schema/recent_breakdown_schema.sql"),
+            include_str!("sql/schema/recent_page_prefix_schema.sql"),
+            include_str!("sql/schema/recent_report_scope_schema.sql"),
+            include_str!("sql/schema/recent_prefix_shortlist_schema.sql"),
         )
         .replace(" WITH (data_inlining_row_limit = 10)", "");
         lake.execute_batch(&schema)?;

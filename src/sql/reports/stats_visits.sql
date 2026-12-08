@@ -40,5 +40,5 @@ identities AS (
     FROM stats_tail
 )
 SELECT host, received_second, received_second // 86400 * 86400 AS day,
-       name = 'pageview' AS pageview, visitor, session
+       {is_pageview} AS pageview, visitor, session
 FROM identities WHERE visitor IS NOT NULL OR session IS NOT NULL;

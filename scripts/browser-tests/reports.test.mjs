@@ -1,0 +1,130 @@
+import assert from "node:assert/strict"
+import { after, before, test } from "node:test"
+import { setTimeout as delay } from "node:timers/promises"
+import { chromium } from "playwright-core"
+
+const dashboard = `http://127.0.0.1:${process.env.BUCKETSTREAM_DASHBOARD_PORT ?? 19385}`
+const collector = `http://127.0.0.1:${process.env.BUCKETSTREAM_COLLECTOR_PORT ?? 19384}`
+let browser
+
+async function pageview(domain) {
+  const response = await fetch(`${collector}/api/event`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ domain, name: "pageview", url: `https://${domain}/`, location: { country: "NL" } }),
+  })
+  assert.equal(response.status, 202, `collector rejected a pageview for ${domain}`)
+}
+
+before(async () => {
+  browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  })
+  for (const [site, count] of [["one.test", 5], ["two.test", 2]]) {
+    for (let i = 0; i < count; i++) await pageview(site)
+  }
+})
+after(async () => browser?.close())
+
+async function openPage(t) {
+  const page = await browser.newPage({ viewport: { width: 1800, height: 1550 }, reducedMotion: "reduce" })
+  t.after(() => page.close())
+  return page
+}
+
+// Runs inside Chrome. Record every DOM commit, including a disappearing value or popup
+// after the first complete render. Polling only the final counts would miss a split update.
+function observeCounts(view) {
+  const hosts = ["one.test", "two.test", "empty.test"]
+  const popup = view === "popup" && document.querySelector(".maplibregl-popup")
+  const history = []
+  window.reportHistory = history
+  function record() {
+    const lines = (document.body?.innerText ?? "").split("\n").map(line => line.trim())
+    const valueAfter = (label, pattern) => {
+      const index = lines.indexOf(label)
+      const match = index >= 0 && lines[index + 1]?.match(pattern)
+      return match ? Number(match[1]) : null
+    }
+    const headline = valueAfter("Pageviews", /^(\d+)$/)
+    const counts = view === "overview"
+      ? [headline, ...hosts.map(host => valueAfter(host, /^(\d+) pageviews$/))]
+      : [headline, valueAfter("Netherlands", /^(\d+) pageviews$/),
+         popup?.isConnected && document.querySelector(".maplibregl-popup") === popup]
+    if (history.length === 0 && counts.includes(null)) return
+    if (JSON.stringify(history.at(-1)) !== JSON.stringify(counts)) history.push(counts)
+  }
+  record()
+  new MutationObserver(record).observe(document, { subtree: true, childList: true, characterData: true })
+}
+
+async function expectCounts(page, expected) {
+  await page.waitForFunction(counts => JSON.stringify(window.reportHistory?.at(-1)) === JSON.stringify(counts), expected)
+}
+
+test("all-sites cards and combined headline advance together through cache revalidation", async t => {
+  const page = await openPage(t)
+  const before = [7, 5, 2, 0]
+  const after = [8, 5, 3, 0]
+  await page.addInitScript(observeCounts, "overview")
+  await page.goto(`${dashboard}/?range=7d`)
+  await expectCounts(page, before)
+  await pageview("two.test")
+
+  async function reloadOverview(cacheStatus) {
+    const [response] = await Promise.all([
+      page.waitForResponse(res => new URL(res.url()).pathname === "/api/v1/overview"),
+      page.reload(),
+    ])
+    assert.equal(await response.headerValue("x-bucketstream-report-cache"), cacheStatus)
+  }
+  await reloadOverview("HIT")
+  await expectCounts(page, before)
+  // Exercise the real 30-second server cache and the UI's automatic retry of STALE.
+  await delay(31_000)
+  await reloadOverview("STALE")
+  await expectCounts(page, after)
+  assert.deepEqual(await page.evaluate(() => window.reportHistory), [before, after])
+})
+
+test("an open Netherlands popup advances with the headline on dashboard refresh", async t => {
+  const page = await openPage(t)
+  await page.goto(`${dashboard}/?site=one.test&range=7d&view=detailed`)
+  const canvas = page.locator(".maplibregl-canvas")
+  await canvas.waitFor()
+  // The Netherlands is the only shaded country in this fixture. Use the actual
+  // painted pixels so map projection, padding and WebGL timing can vary.
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click()
+  const popup = page.locator(".maplibregl-popup").filter({ hasText: "Netherlands" })
+  const deadline = Date.now() + 15_000
+  while (!(await popup.isVisible()) && Date.now() < deadline) {
+    const png = await canvas.screenshot()
+    const position = await page.evaluate(async base64 => {
+      const image = new Image()
+      image.src = "data:image/png;base64," + base64
+      await image.decode()
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(0, 0, image.width, image.height)
+      const blue = []
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 2] - data[i] > 65) blue.push(i / 4)
+      }
+      if (!blue.length) return null
+      const pixel = blue[Math.floor(blue.length / 2)]
+      return { x: pixel % image.width, y: Math.floor(pixel / image.width) }
+    }, png.toString("base64"))
+    if (position) await canvas.click({ position })
+    await delay(150)
+  }
+  assert.ok(await popup.isVisible(), "clicking the shaded country should open the Netherlands popup")
+  await page.evaluate(observeCounts, "popup")
+  const before = [5, 5, true], after = [6, 6, true]
+  await expectCounts(page, before)
+  await pageview("one.test")
+  assert.deepEqual(await page.evaluate(() => window.reportHistory), [before])
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expectCounts(page, after)
+  assert.deepEqual(await page.evaluate(() => window.reportHistory), [before, after])
+})

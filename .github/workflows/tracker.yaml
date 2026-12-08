@@ -29,3 +29,15 @@ jobs:
       - name: Check committed tracker matches its TypeScript source
         run: git diff --exit-code -- web/public/tracker.js
       - run: pnpm --dir web run build
+  browser-reports:
+    name: Browser report consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: scripts/browser-tests/run.sh

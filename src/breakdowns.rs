@@ -1,13 +1,11 @@
-use std::{collections::BTreeMap, path::Path, sync::LazyLock};
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    archive::Archive,
     config::{BREAKDOWN_RANK_LIMIT, UTC_DAY_SECONDS},
-    spool,
-    stats::{Range, ReportSnapshot, ScopedReport, StatsScope},
+    reporting::{PENDING_FILTER, Range, ScopedReport, metric_sql},
 };
 
 #[derive(Clone, Copy, Debug, Ord, PartialOrd, PartialEq, Eq, Deserialize, Serialize)]
@@ -179,12 +177,7 @@ impl Dimension {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReportPaths {
-    All,
-    Prefetched,
-    Shortlist,
-}
+use crate::reporting::sql::ReportPaths;
 
 fn report_sql(section: Section, measure: Measure, accuracy: VisitorAccuracy) -> String {
     report_sql_with_page_prefixes(section, measure, accuracy, ReportPaths::All, None)
@@ -207,10 +200,12 @@ fn report_sql_with_page_prefixes(
     let includes = |d| section == Section::All || dimensions.contains(&d);
     let visitors = measure == Measure::Visitors && accuracy != VisitorAccuracy::Unavailable;
     // Exclude covered archive rows before loading their metadata for count-only reports.
-    let events = include_str!("breakdown_events.sql").replace("/* archive_filter */", if visitors { "" } else {
+    let events = paths.events(if visitors {
+        ""
+    } else {
         "AND NOT coalesce(seq >= $9 AND received_second >= $10 AND received_second < $11, false)"
     });
-    let mut dimension_sql = include_str!("page_dimensions.sql").to_owned();
+    let mut dimension_sql = paths.dimensions();
     let mut filter = String::from("true");
     if section != Section::All {
         let mut names: Vec<_> = dimensions
@@ -227,6 +222,11 @@ fn report_sql_with_page_prefixes(
             .collect();
         let tuple = |d: &Dimension| {
             let (dimension, column) = d.column();
+            let column = if *d == Pages {
+                paths.dimension_path()
+            } else {
+                column
+            };
             let country = if matches!(d, Countries | Regions | Cities) {
                 "country_name"
             } else {
@@ -260,9 +260,6 @@ fn report_sql_with_page_prefixes(
         "count(DISTINCT (host, visitor)) FILTER (WHERE visitor IS NOT NULL)"
     };
     if prune_pages {
-        dimension_sql = dimension_sql
-            .replace("[path,channel,", "[ranked_path,channel,")
-            .replace("('pages', path,", "('pages', ranked_path,");
         let labels = if paths == ReportPaths::Shortlist {
             "label IN (SELECT label FROM report_short_page_totals)"
         } else {
@@ -279,9 +276,13 @@ fn report_sql_with_page_prefixes(
         format!("AND NOT coalesce(seq >= {first} AND day >= $10 AND day < $11, false)")
     });
     let daily_counts = if report_scope_first.is_some() {
-        include_str!("breakdown_rolled_event_counts.sql")
+        format!(
+            include_str!("sql/reports/breakdown_rolled_event_counts.sql"),
+            custom_events = includes(Events),
+            coverage = includes(Referrers)
+        )
     } else {
-        ""
+        String::new()
     };
     let short_page_counts = if prune_pages {
         "UNION ALL SELECT 'pages', label, NULL, total, 0 FROM report_short_page_totals"
@@ -293,99 +294,37 @@ fn report_sql_with_page_prefixes(
     } else {
         ""
     };
-    let body = include_str!("breakdowns.sql")
-        .replace("{page_count_guard}", page_count_guard)
-        .replace("{short_page_counts}", short_page_counts)
-        .replace("{daily_count_guard}", &daily_count_guard)
-        .replace("{daily_counts}", daily_counts)
-        .replace("{coverage_input}", raw_coverage)
-        .replace("{visitor_count}", count)
-        .replace("{with_visitors}", &visitors.to_string())
-        .replace(
-            "{page_labels}",
-            &(!matches!(section, Section::Single(Events | EntryPages | ExitPages))).to_string(),
-        )
-        .replace(
-            "{sessions}",
-            &(includes(EntryPages) || includes(ExitPages)).to_string(),
-        )
-        .replace("{coverage}", &includes(Referrers).to_string())
-        .replace("{custom_events}", &includes(Events).to_string())
-        .replace("{section_filter}", &filter);
-    let columns = if section == Section::Single(Pages) {
-        "pageviews AS (SELECT seq,host,day,path,visitor AS visitor_id,NULL::VARCHAR AS session_id,
-             NULL::VARCHAR AS referrer_host_recorded FROM events WHERE name='pageview'),"
-    } else {
-        include_str!("pageview_columns.sql")
-    };
-    let columns = if paths == ReportPaths::Shortlist {
-        // Exact page totals come from the shortlist. Keep raw paths only for
-        // shortlisted visitors and session edges outside legacy summaries.
-        let ranked = "CASE WHEN visitor IS NOT NULL AND path IN (SELECT label FROM report_short_page_totals) THEN path END AS ranked_path";
-        if section == Section::Single(Pages) {
-            columns.replace(
-                "host,day,path,visitor",
-                &format!("host,day,NULL::VARCHAR AS path,{ranked},visitor"),
-            )
-        } else {
-            columns.replace(
-                "host, day, path,\n",
-                &format!(
-                    "host, day, CASE WHEN NOT coalesce(seq >= $9 AND day >= $10 AND day < $11, false)
-                       AND coalesce(typed_attributes.session_id, meta[1]) IS NOT NULL THEN path END AS path,
-                     {ranked},\n"
-                ),
-            )
-        }
-    } else if paths == ReportPaths::Prefetched {
-        if section == Section::Single(Pages) {
-            columns
-                .replace(
-                    "host,day,path,visitor",
-                    "host,day,NULL::VARCHAR AS path,p.ranked_path,visitor",
-                )
-                .replace(
-                    "FROM events WHERE",
-                    "FROM events LEFT JOIN report_ranked_event_paths p USING (seq) WHERE p.ranked_path IS NOT NULL AND",
-                )
-        } else {
-            // Path strings are fetched only for ranked pages and session edges.
-            columns
-                .replace(
-                    "host, day, path, visitor",
-                    "host, day, p.session_path AS path, p.ranked_path, visitor",
-                )
-                .replace(
-                    "FROM events WHERE",
-                    "FROM events LEFT JOIN report_ranked_event_paths p USING (seq)
-                     WHERE (p.ranked_path IS NOT NULL OR p.session_path IS NOT NULL
-                            OR details IS NOT NULL OR typed_attributes IS NOT NULL OR visitor IS NOT NULL) AND",
-                )
-                .replace("host, day, path,\n", "host, day, path, ranked_path,\n")
-        }
-    } else {
-        columns.to_owned()
-    };
+    let body = format!(
+        include_str!("sql/reports/breakdowns.sql"),
+        page_count_guard = page_count_guard,
+        short_page_counts = short_page_counts,
+        daily_count_guard = daily_count_guard,
+        daily_counts = daily_counts,
+        coverage_input = raw_coverage,
+        visitor_count = count,
+        with_visitors = visitors,
+        page_labels = !matches!(section, Section::Single(Events | EntryPages | ExitPages)),
+        sessions = includes(EntryPages) || includes(ExitPages),
+        coverage = includes(Referrers),
+        custom_events = includes(Events),
+        section_filter = filter
+    );
+    let columns = paths.pageviews(section == Section::Single(Pages));
     let coverage_columns = if prune_pages {
         "raw_pageview_coverage AS NOT MATERIALIZED (
             SELECT seq, day, coalesce(typed_attributes.referrer_host_recorded,
                     json_extract_string(details, '$.referrer_host_recorded')) AS referrer_host_recorded
-            FROM events WHERE name = 'pageview'
+            FROM events WHERE {is_pageview}
         ),"
     } else {
         ""
     };
-    let events = if prune_pages {
-        events.replace("FROM archive.events", "FROM report_ranked_archive_events")
-    } else {
-        events
-    };
-    events + coverage_columns + &columns + &dimension_sql + &body
+    metric_sql(&(events + coverage_columns + &columns + &dimension_sql + &body))
 }
 
 const PAGE_PREFIXES_SQL: &str = concat!(
     "CREATE TEMP TABLE report_page_prefixes AS ",
-    include_str!("breakdown_page_prefixes.sql"),
+    include_str!("sql/reports/breakdown_page_prefixes.sql"),
 );
 const ROLLED_PAGE_PREFIXES_SQL: &str = "INSERT INTO report_page_prefix_fragments
      SELECT first_seq, prefix, CASE WHEN $6 THEN 0 ELSE pageviews END,
@@ -397,22 +336,28 @@ const CREATE_PAGE_PREFIX_FRAGMENTS_SQL: &str = "CREATE TEMP TABLE report_page_pr
         first_seq BIGINT, prefix VARCHAR, total BIGINT, labels BIGINT, complete_label BOOLEAN,
         has_visitor BOOLEAN, has_session_edge BOOLEAN
     )";
-const PAGE_PREFIX_FRAGMENT_SQL: &str = concat!(
-    "INSERT INTO report_page_prefix_fragments ",
-    include_str!("breakdown_events.sql"),
-    include_str!("breakdown_page_prefix_fragments.sql"),
-);
+static PAGE_PREFIX_FRAGMENT_SQL: LazyLock<String> = LazyLock::new(|| {
+    [
+        "INSERT INTO report_page_prefix_fragments ",
+        &ReportPaths::All.events(""),
+        include_str!("sql/reports/breakdown_page_prefix_fragments.sql"),
+    ]
+    .concat()
+});
 const SHORT_PAGE_TOTALS_SQL: &str = "CREATE TEMP TABLE report_short_page_totals AS
      SELECT f.prefix AS label, sum(f.total)::BIGINT AS total
      FROM report_page_prefix_fragments f JOIN report_page_prefixes p USING (prefix)
      GROUP BY f.prefix
      HAVING bool_and(f.complete_label) AND NOT bool_or(f.has_visitor OR f.has_session_edge)";
 const CREATE_RANKED_EVENT_PATHS_SQL: &str = "CREATE TEMP TABLE report_ranked_event_paths (seq BIGINT, session_path VARCHAR, ranked_path VARCHAR)";
-const RANKED_EVENT_PATHS_SQL: &str = concat!(
-    "INSERT INTO report_ranked_event_paths ",
-    include_str!("breakdown_events.sql"),
-    include_str!("breakdown_ranked_event_paths.sql"),
-);
+static RANKED_EVENT_PATHS_SQL: LazyLock<String> = LazyLock::new(|| {
+    [
+        "INSERT INTO report_ranked_event_paths ",
+        &ReportPaths::All.events(""),
+        include_str!("sql/reports/breakdown_ranked_event_paths.sql"),
+    ]
+    .concat()
+});
 const PAGE_PREFIX_BATCH_SIZE: i64 = 65_536;
 
 static EXACT_SQL: LazyLock<String> =
@@ -483,9 +428,9 @@ fn load_daily_report_scope(
         "SELECT min(first_seq) FILTER (WHERE NOT complete),
                 max(last_seq) FILTER (WHERE NOT complete),
                 min(first_detail_seq), max(last_detail_seq),
-                coalesce(sum(total) FILTER (WHERE complete AND name = 'pageview'), 0)::BIGINT
+                coalesce(sum(total) FILTER (WHERE complete AND name = $1), 0)::BIGINT
          FROM report_daily_counts",
-        [],
+        [crate::model::EventName::PAGEVIEW],
         |row| {
             Ok((
                 (row.get(0)?, row.get(1)?),
@@ -554,52 +499,16 @@ fn stage_page_shortlist(
     Ok(sufficient)
 }
 
-pub fn query(
-    spool_path: &Path,
-    archive: &Archive,
-    scope: StatsScope,
-    range: Range,
-    goals: &[crate::model::EventName],
-    definitions: &[crate::funnels::Funnel],
-    selection: (Section, Measure),
-) -> Result<Report> {
-    let mut lake = archive.connection()?;
-    let mut local = spool::open(spool_path)?;
-    let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
-    let scoped = snapshot.for_site(scope, range)?;
-    stage_tail(&scoped, &pending)?;
-    pending.commit()?;
-    let report = compute(&scoped, goals, definitions, selection)?;
-    snapshot.lake.commit()?;
-    Ok(report)
-}
-
 pub(crate) fn stage_tail(report: &ScopedReport<'_>, pending: &rusqlite::Connection) -> Result<()> {
-    let ScopedReport {
-        lake,
-        scope,
-        hosts_json,
-        range,
-        watermark,
-        accepted,
-        ..
-    } = report;
+    let lake = report.lake;
     lake.execute_batch(
         "CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);",
     )?;
-    let mut statement = pending.prepare(
-        "SELECT seq,host,path,name,details FROM pending
-         WHERE site = ?1 AND host IN (SELECT value FROM json_each(?2))
-           AND received_second >= ?3 AND received_second < ?4 AND seq > ?5 AND seq <= ?6",
-    )?;
-    let mut rows = statement.query(rusqlite::params![
-        scope.site.as_str(),
-        hosts_json.as_str(),
-        range.from.0,
-        range.to.0,
-        watermark.0,
-        accepted.0
-    ])?;
+    let filter = report.pending();
+    let mut statement = pending.prepare(&format!(
+        "SELECT seq,host,path,name,details {PENDING_FILTER}"
+    ))?;
+    let mut rows = statement.query(filter.params())?;
     let mut appender = lake.appender_to_catalog_and_db("report_tail", "temp", "main")?;
     while let Some(row) = rows.next()? {
         appender.append_row(duckdb::params![
@@ -642,9 +551,7 @@ pub(crate) fn compute(
     } else {
         None
     };
-    let complete_from = ((range.from.0 + UTC_DAY_SECONDS - 1) / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
-        .max(retention.before);
-    let complete_before = range.to.0 / UTC_DAY_SECONDS * UTC_DAY_SECONDS;
+    let (complete_from, complete_before) = range.complete_days(retention.before);
     let sql_timer = crate::metrics::report_sql_timer("breakdowns");
 
     let (section, measure) = selection;
@@ -668,14 +575,14 @@ pub(crate) fn compute(
     } else if let Some(daily) = &daily_scope {
         let filter = sequence_filter(daily.first, daily.partial);
         let uncovered: i64 = snapshot.query_row(
-            &format!(
+            &metric_sql(&format!(
                 "SELECT (SELECT count(*) FROM archive.events
                 WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
                   AND received_second >= $3 AND received_second < $4 AND seq <= $5
-                  AND name = 'pageview' AND {filter}
+                  AND {{is_pageview}} AND {filter}
                   AND NOT (seq >= $6 AND received_second >= $7 AND received_second < $8))
-                  + (SELECT count(*) FROM report_tail WHERE name = 'pageview')"
-            ),
+                  + (SELECT count(*) FROM report_tail WHERE {{is_pageview}})"
+            )),
             duckdb::params![
                 scope.site.as_str(),
                 hosts_json,
@@ -694,7 +601,7 @@ pub(crate) fn compute(
         )
     } else {
         let pageviews = snapshot.query_row(
-            include_str!("breakdown_pageview_count.sql"),
+            &metric_sql(include_str!("sql/reports/breakdown_pageview_count.sql")),
             duckdb::params![
                 scope.site.as_str(),
                 hosts_json,
@@ -781,14 +688,14 @@ pub(crate) fn compute(
                     _ => String::new(),
                 };
                 let mut query = snapshot.prepare(
-                    &format!("SELECT DISTINCT (seq - 1) // $6 AS batch FROM archive.events
+                    &metric_sql(&format!("SELECT DISTINCT (seq - 1) // $6 AS batch FROM archive.events
                      WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-                       AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND name = 'pageview'
+                       AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND {{is_pageview}}
                        AND NOT coalesce(seq >= $7 AND received_second >= $8 AND received_second < $9, false)
                        {sequence_guard}
                      UNION
-                     SELECT DISTINCT (seq - 1) // $6 FROM report_tail WHERE name = 'pageview'
-                     ORDER BY 1"),
+                     SELECT DISTINCT (seq - 1) // $6 FROM report_tail WHERE {{is_pageview}}
+                     ORDER BY 1")),
                 )?;
                 query
                     .query_map(
@@ -807,7 +714,7 @@ pub(crate) fn compute(
                     )?
                     .collect::<duckdb::Result<Vec<_>>>()?
             };
-            let mut fragment = snapshot.prepare(PAGE_PREFIX_FRAGMENT_SQL)?;
+            let mut fragment = snapshot.prepare(&metric_sql(&PAGE_PREFIX_FRAGMENT_SQL))?;
             for batch in batches {
                 let first = batch * PAGE_PREFIX_BATCH_SIZE + 1;
                 let last = first.saturating_add(PAGE_PREFIX_BATCH_SIZE - 1);
@@ -862,7 +769,7 @@ pub(crate) fn compute(
                     .query_map([], |row| row.get::<_, i64>(0))?
                     .collect::<duckdb::Result<Vec<_>>>()?
             };
-            let mut paths = snapshot.prepare(RANKED_EVENT_PATHS_SQL)?;
+            let mut paths = snapshot.prepare(&metric_sql(&RANKED_EVENT_PATHS_SQL))?;
             for first in ranked_batches {
                 paths.execute(duckdb::params![
                     scope.site.as_str(),
@@ -981,8 +888,8 @@ mod tests {
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
             &concat!(
-                include_str!("recent_page_prefix_schema.sql"),
-                include_str!("recent_prefix_shortlist_schema.sql")
+                include_str!("sql/schema/recent_page_prefix_schema.sql"),
+                include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
@@ -994,14 +901,14 @@ mod tests {
                           (3, '/0123456789abcde-extra')) t(seq,path)",
         )?;
         lake.execute(
-            concat!(
+            &metric_sql(concat!(
                 "CREATE TEMP TABLE page_prefix_batch AS ",
-                include_str!("recent_page_prefixes.sql")
-            ),
+                include_str!("sql/summaries/recent_page_prefixes.sql")
+            )),
             [3_i64],
         )?;
-        lake.execute_batch(include_str!("store_page_prefixes.sql"))?;
-        lake.execute_batch(include_str!("recent_prefix_shortlist.sql"))?;
+        lake.execute_batch(include_str!("sql/summaries/store_page_prefixes.sql"))?;
+        lake.execute_batch(include_str!("sql/summaries/recent_prefix_shortlist.sql"))?;
         let totals: (i64, i64, bool) = lake.query_row(
             "SELECT (SELECT pageviews FROM archive.recent_daily_prefix_shortlist WHERE prefix IS NOT NULL),
                     (SELECT pageviews FROM archive.recent_daily_prefix_shortlist WHERE prefix IS NULL),
@@ -1018,7 +925,7 @@ mod tests {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
-            &include_str!("recent_prefix_shortlist_schema.sql")
+            &include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1058,7 +965,7 @@ mod tests {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
-            &include_str!("recent_report_scope_schema.sql")
+            &include_str!("sql/schema/recent_report_scope_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1069,7 +976,7 @@ mod tests {
                 (86400,'one','b.test','pageview',18,9,18,9,18,50,5),
                 (172800,'one','a.test','pageview',23,20,23,NULL,NULL,4,0);",
         )?;
-        let range = serde_json::from_str::<crate::stats::StatsQuery>(
+        let range = serde_json::from_str::<crate::reporting::ReportQuery>(
             r#"{"from":"1970-01-01T00:01:00Z","to":"1970-01-03T00:01:00Z"}"#,
         )?
         .range()
@@ -1106,7 +1013,7 @@ mod tests {
                  (7,'one','a.test',86401,'signup'), (9,'one','a.test',86401,'pageview');",
         )?;
         lake.execute_batch(
-            &include_str!("recent_breakdown_schema.sql")
+            &include_str!("sql/schema/recent_breakdown_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1118,7 +1025,7 @@ mod tests {
         )?;
         let count = |first: Option<i64>| -> duckdb::Result<i64> {
             lake.query_row(
-                include_str!("breakdown_pageview_count.sql"),
+                &metric_sql(include_str!("sql/reports/breakdown_pageview_count.sql")),
                 duckdb::params!["one", r#"["a.test"]"#, 0, 86410, 8, first, 0, 86400],
                 |row| row.get(0),
             )
@@ -1165,17 +1072,15 @@ mod tests {
              UPDATE archive.events SET visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
                  details = json_merge_patch(details, '{\"visitor_id\":null}') WHERE seq IN (2,9);",
         )?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_breakdown_schema.sql")
+            &include_str!("sql/schema/recent_breakdown_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
-        let counts_sql = concat!(
-            include_str!("recent_breakdown_events.sql"),
-            include_str!("pageview_columns.sql"),
-            include_str!("page_dimensions.sql"),
-            include_str!("recent_breakdown_counts.sql")
+        let counts_sql = &crate::reporting::sql::summary_counts(
+            include_str!("sql/summaries/recent_breakdown_events.sql"),
+            include_str!("sql/summaries/recent_breakdown_counts.sql"),
         );
         for (start, end) in [(2_i64, 3_i64), (4, 10)] {
             lake.execute("DELETE FROM stage", [])?;
@@ -1184,7 +1089,10 @@ mod tests {
                 [start, end],
             )?;
             lake.execute(counts_sql, [end])?;
-            lake.execute(include_str!("recent_session_pages.sql"), [end])?;
+            lake.execute(
+                &metric_sql(include_str!("sql/summaries/recent_session_pages.sql")),
+                [end],
+            )?;
         }
         let read = |sql: &str, first: Option<i64>, end: i64, whole_end: i64| -> Result<_> {
             let mut query = lake.prepare(sql)?;
@@ -1276,15 +1184,15 @@ mod tests {
              ) t(seq, path, details);
              INSERT INTO report_tail VALUES (11,'a.test','/pending','pageview','{\"visitor_id\":\"v3\",\"session_id\":\"s1\"}');",
         )?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_breakdown_schema.sql")
+            &include_str!("sql/schema/recent_breakdown_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
 
         lake.execute_batch(
-            &include_str!("recent_page_prefix_schema.sql")
+            &include_str!("sql/schema/recent_page_prefix_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1295,13 +1203,13 @@ mod tests {
              FROM archive.events",
         )?;
         lake.execute(
-            concat!(
+            &metric_sql(concat!(
                 "CREATE TEMP TABLE page_prefix_batch AS ",
-                include_str!("recent_page_prefixes.sql")
-            ),
+                include_str!("sql/summaries/recent_page_prefixes.sql")
+            )),
             [10_i64],
         )?;
-        lake.execute_batch(include_str!("store_page_prefixes.sql"))?;
+        lake.execute_batch(include_str!("sql/summaries/store_page_prefixes.sql"))?;
 
         lake.execute_batch(
             "CREATE TEMP VIEW report_ranked_archive_events AS SELECT * FROM archive.events",
@@ -1359,7 +1267,7 @@ mod tests {
             }
             for (first, last) in [(1_i64, 5_i64), (6, 11)] {
                 lake.execute(
-                    PAGE_PREFIX_FRAGMENT_SQL,
+                    &metric_sql(&PAGE_PREFIX_FRAGMENT_SQL),
                     duckdb::params![
                         "one",
                         r#"["a.test"]"#,
@@ -1403,7 +1311,7 @@ mod tests {
             );
             lake.execute_batch(CREATE_RANKED_EVENT_PATHS_SQL)?;
             lake.execute(
-                RANKED_EVENT_PATHS_SQL,
+                &metric_sql(&RANKED_EVENT_PATHS_SQL),
                 duckdb::params![
                     "one",
                     r#"["a.test"]"#,
@@ -1479,10 +1387,10 @@ mod tests {
                 (3,'one','example.com','/','pageview',3,'{\"source\":\"Google\"}');"
         )?;
         lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_breakdown_schema.sql")
+            &include_str!("sql/schema/recent_breakdown_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         // A historical rollup has pageview totals but no referrer coverage metadata.
@@ -1518,11 +1426,9 @@ mod tests {
         assert_eq!(before[&("_referrer_coverage".into(), "recorded".into())], 2);
         assert_eq!(before[&("_referrer_total".into(), "pageview".into())], 8);
         lake.execute(
-            concat!(
-                include_str!("retention_events.sql"),
-                include_str!("pageview_columns.sql"),
-                include_str!("page_dimensions.sql"),
-                include_str!("retention_counts.sql")
+            &crate::reporting::sql::summary_counts(
+                include_str!("sql/retention/retention_events.sql"),
+                include_str!("sql/retention/retention_counts.sql"),
             ),
             duckdb::params![0_i64, 86400_i64],
         )?;

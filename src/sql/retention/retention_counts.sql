@@ -3,7 +3,7 @@ counts AS (
     FROM page_dimensions WHERE label IS NOT NULL
     GROUP BY site, host, dimension, label, country
     UNION ALL
-    SELECT site, host, CASE WHEN name = 'pageview' THEN 'pageviews' ELSE 'events' END,
+    SELECT site, host, CASE WHEN {is_pageview} THEN '{pageviews_bucket}' ELSE '{custom_events_bucket}' END,
            name, NULL, count(*)
     FROM events
     GROUP BY site, host, name

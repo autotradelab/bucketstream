@@ -5,7 +5,7 @@ prefix_inputs AS NOT MATERIALIZED (
            ($12 OR NOT coalesce(seq >= $6 AND day >= $7 AND day < $8, false))
              AND coalesce(typed_attributes.session_id, json_extract_string(details, '$.session_id')) IS NOT NULL AS has_session_edge
     FROM events
-    WHERE name = 'pageview' AND path IS NOT NULL AND seq >= $10 AND seq <= $11
+    WHERE {is_pageview} AND path IS NOT NULL AND seq >= $10 AND seq <= $11
       AND NOT coalesce(seq >= $13 AND day >= $7 AND day < $8, false)
 )
 SELECT $10, prefix, sum(total)::BIGINT, count(*), bool_and(complete_label),

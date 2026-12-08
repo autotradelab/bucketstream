@@ -49,3 +49,39 @@ test("unknown coverage propagates in either site order", () => {
     assert.equal(combined.series[0].total_visits, undefined)
   }
 })
+
+test("overview pageviews reconcile with every site's totals and chart buckets", () => {
+  const firstSite = {
+    ...site,
+    pageviews: 5,
+    series: [{ ...site.series[0], pageviews: 5 }],
+  }
+  const lastSite = {
+    ...site,
+    site: "last",
+    pageviews: 2,
+    series: [{ ...site.series[0], start: "2026-01-02", pageviews: 2 }],
+  }
+  const reports = [
+    firstSite,
+    ...Array.from({ length: 14 }, (_, i) => ({
+      ...site,
+      site: `empty-${i}`,
+      events: 0,
+      pageviews: 0,
+      unique_visitors: 0,
+      total_visits: 0,
+      session_pageviews: 0,
+      views_per_visit: null,
+      bounce_rate: null,
+      visit_duration_seconds: null,
+      series: [],
+    })),
+    lastSite,
+  ]
+
+  const combined = combineReports(reports)
+  assert.ok(combined)
+  assert.equal(combined.pageviews, 7)
+  assert.deepEqual(combined.series.map((point) => point.pageviews), [5, 2])
+})

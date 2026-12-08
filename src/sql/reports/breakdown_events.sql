@@ -7,9 +7,9 @@ WITH events AS NOT MATERIALIZED (
                browser := browser, operating_system := operating_system, device := device,
                campaign_source := campaign_source, campaign_medium := campaign_medium, campaign_content := campaign_content,
                campaign_term := campaign_term, referrer_host := referrer_host, referrer_host_recorded := referrer_host_recorded) END AS typed_attributes
-    FROM archive.events
+    FROM {archive_source}
     WHERE site = $1
-      AND received_second >= $3 AND received_second < $4 AND seq <= $5 /* archive_filter */
+      AND received_second >= $3 AND received_second < $4 AND seq <= $5 {archive_filter}
       AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
     UNION ALL
     SELECT seq, $1, host, NULL::BIGINT, path, name, details,

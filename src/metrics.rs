@@ -403,7 +403,9 @@ pub async fn scrape(state: web::Data<State>) -> Result<HttpResponse, Error> {
         return Ok(HttpResponse::NotFound().finish());
     };
     metrics.queue.set(state.ingest.queued() as i64);
-    metrics.report_slots.set(state.stats.slots_in_use() as i64);
+    metrics
+        .report_slots
+        .set(state.reporting.slots_in_use() as i64);
     let path = state.spool_path.clone();
     match web::block(move || spool_snapshot(&path, UnixSecond::now().0)).await {
         Ok(Ok(snapshot)) => metrics.snapshot(snapshot),

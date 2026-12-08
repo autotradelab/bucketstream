@@ -38,11 +38,11 @@ counts AS (
     GROUP BY dimension, label
     UNION ALL
     SELECT 'events', name, NULL, count(*), 0
-    FROM events WHERE {custom_events} AND name <> 'pageview'
+    FROM events WHERE {custom_events} AND {{is_custom_event}}
       AND NOT coalesce(seq >= $9 AND day >= $10 AND day < $11, false) {daily_count_guard}
     GROUP BY name
     UNION ALL
-    SELECT '_referrer_total', 'pageview', NULL, count(*), 0
+    SELECT '_referrer_total', '{{pageview_name}}', NULL, count(*), 0
     FROM {coverage_input}
     WHERE {coverage} AND NOT coalesce(seq >= $9 AND day >= $10 AND day < $11, false) {daily_count_guard}
     UNION ALL
@@ -51,7 +51,7 @@ counts AS (
     WHERE $9 IS NOT NULL AND batch_end <= $5 AND day >= $10 AND day < $11
       AND site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
     UNION ALL
-    SELECT CASE WHEN dimension = 'pageviews' THEN '_referrer_total' ELSE dimension END,
+    SELECT CASE WHEN dimension = '{{pageviews_bucket}}' THEN '_referrer_total' ELSE dimension END,
            label, country, total, 0
     FROM archive.daily_counts
     WHERE $7 AND site = $1

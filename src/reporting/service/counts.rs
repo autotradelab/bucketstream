@@ -1,137 +1,19 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
-    path::Path,
-    sync::{Arc, Mutex},
+    collections::{HashMap, HashSet},
+    sync::Arc,
     time::Instant,
 };
 
+use super::{CacheStatus, ReportingService};
 use anyhow::Result;
-use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 
 use crate::{
-    archive::{self, Archive},
-    config::{
-        ARCHIVE_CACHE_CAPACITY, ARCHIVE_CACHE_TTL, MAX_CACHED_GROUPS, MAX_DAILY_REPORT_DAYS,
-        MAX_HOURLY_REPORT_DAYS, REPORT_QUERY_SLOTS, REPORT_QUEUE_CAPACITY, REPORT_QUEUE_TIMEOUT,
-        UTC_DAY_SECONDS,
-    },
+    config::{ARCHIVE_CACHE_CAPACITY, ARCHIVE_CACHE_TTL, MAX_CACHED_GROUPS, UTC_DAY_SECONDS},
     model::{Hostname, Sequence, SiteId, UnixSecond},
-    spool,
+    reporting::{Counts, Interval, PENDING_FILTER, PendingScope, Range, ScopedReport, metric_sql},
 };
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, Hash, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Interval {
-    Hour,
-    #[default]
-    Day,
-}
-
-impl Interval {
-    fn seconds(self) -> i64 {
-        match self {
-            Self::Hour => 3_600,
-            Self::Day => UTC_DAY_SECONDS,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Timestamp(UnixSecond);
-
-impl TryFrom<String> for Timestamp {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if let Ok(date) = NaiveDate::parse_from_str(&value, "%Y-%m-%d") {
-            return Ok(Self(UnixSecond(
-                date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp(),
-            )));
-        }
-        let timestamp = DateTime::parse_from_rfc3339(&value)
-            .map_err(|_| "expected UTC date or RFC3339 timestamp")?;
-        if timestamp.timestamp_subsec_nanos() != 0 {
-            return Err("timestamp must use whole seconds");
-        }
-        Ok(Self(UnixSecond(timestamp.timestamp())))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StatsQuery {
-    pub from: Timestamp,
-    pub to: Timestamp,
-    pub host: Option<Hostname>,
-    #[serde(default)]
-    pub interval: Interval,
-    #[serde(default)]
-    pub refresh: bool,
-    pub include_funnels: Option<bool>,
-    #[serde(default)]
-    pub section: crate::breakdowns::Section,
-    #[serde(default)]
-    pub measure: crate::breakdowns::Measure,
-}
-
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
-pub struct Range {
-    pub from: UnixSecond,
-    pub to: UnixSecond,
-    interval: Interval,
-}
-
-#[derive(Debug)]
-pub struct DailyRollupRange;
-
-impl std::fmt::Display for DailyRollupRange {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("rolled-up history requires daily intervals and whole UTC days")
-    }
-}
-
-impl std::error::Error for DailyRollupRange {}
-
-impl StatsQuery {
-    pub fn range(&self) -> Result<Range, &'static str> {
-        let from = self.from.0;
-        let to = self.to.0;
-        if from.0 < 0 || from.0 >= to.0 {
-            return Err("expected 1970-01-01 <= from < to");
-        }
-        let max_days = match self.interval {
-            Interval::Hour => MAX_HOURLY_REPORT_DAYS,
-            Interval::Day => MAX_DAILY_REPORT_DAYS,
-        };
-        if to.0 - from.0 > max_days * UTC_DAY_SECONDS {
-            return Err(match self.interval {
-                Interval::Hour => "hourly ranges are limited to 31 days",
-                Interval::Day => "daily ranges are limited to 366 days",
-            });
-        }
-        Ok(Range {
-            from,
-            to,
-            interval: self.interval,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Serialize)]
-pub struct Counts {
-    pub events: i64,
-    pub pageviews: i64,
-}
-
-impl std::ops::AddAssign for Counts {
-    fn add_assign(&mut self, other: Self) {
-        self.events += other.events;
-        self.pageviews += other.pageviews;
-    }
-}
 
 #[derive(Serialize)]
 pub struct HostStats {
@@ -203,7 +85,7 @@ struct ArchivedRows {
     counts: Arc<[Aggregate]>,
 }
 
-struct Aggregate {
+pub(super) struct Aggregate {
     bucket: UnixSecond,
     host: Hostname,
     counts: Counts,
@@ -216,7 +98,7 @@ enum History {
 }
 
 #[derive(PartialEq, Eq)]
-struct CacheKey {
+pub(super) struct CacheKey {
     site: SiteId,
     hosts_json: String,
     range: Range,
@@ -227,103 +109,13 @@ struct CacheKey {
     rolled_up: bool,
 }
 
-struct Entry {
+pub(super) struct Entry {
     key: CacheKey,
     rows: Arc<ArchivedRows>,
     written: Instant,
 }
 
-pub struct StatsService {
-    slots: Arc<Semaphore>,
-    waiting: Semaphore,
-    cache: Mutex<VecDeque<Entry>>,
-}
-
-#[derive(Clone, Copy)]
-pub enum CacheStatus {
-    Hit,
-    Miss,
-    Refresh,
-}
-
-impl CacheStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Hit => "HIT",
-            Self::Miss => "MISS",
-            Self::Refresh => "REFRESH",
-        }
-    }
-}
-
-#[derive(Serialize)]
-pub struct Dashboard {
-    pub stats: Stats,
-    pub breakdowns: crate::breakdowns::Report,
-}
-
-pub(crate) struct ReportSnapshot<'a> {
-    pub lake: duckdb::Transaction<'a>,
-    accepted: Sequence,
-    archived: Sequence,
-    retention: archive::Retention,
-}
-
-pub(crate) struct ScopedReport<'a> {
-    pub lake: &'a duckdb::Connection,
-    pub scope: StatsScope,
-    pub range: Range,
-    pub hosts_json: String,
-    pub accepted: Sequence,
-    pub archived: Sequence,
-    pub watermark: Sequence,
-    pub retention: archive::Retention,
-    pub rolled_up: bool,
-}
-
-impl<'a> ReportSnapshot<'a> {
-    pub(crate) fn pin<'b>(
-        archive: &Archive,
-        lake: &'a mut duckdb::Connection,
-        local: &'b mut rusqlite::Connection,
-    ) -> Result<(Self, rusqlite::Transaction<'b>)> {
-        // Pin SQLite first and cap archive reads at the accepted sequence.
-        let retention_guard = archive.pin_retention()?;
-        let pending = local.transaction()?;
-        let accepted = spool::accepted_sequence(&pending)?;
-        let lake = lake.transaction()?;
-        let archived = archive::watermark(&lake)?;
-        let retention = archive::retention(&lake)?;
-        drop(retention_guard);
-        Ok((
-            Self {
-                lake,
-                accepted,
-                archived,
-                retention,
-            },
-            pending,
-        ))
-    }
-
-    pub(crate) fn for_site(&self, scope: StatsScope, range: Range) -> Result<ScopedReport<'_>> {
-        let rolled_up = scope.includes_rollups(&self.lake, range, self.retention)?;
-        let hosts_json = serde_json::to_string(&scope.hosts)?;
-        Ok(ScopedReport {
-            lake: &self.lake,
-            scope,
-            range,
-            hosts_json,
-            accepted: self.accepted,
-            archived: self.archived,
-            watermark: self.archived.min(self.accepted),
-            retention: self.retention,
-            rolled_up,
-        })
-    }
-}
-
-fn prepare_stats(
+pub(super) fn prepare_stats(
     snapshot: &ScopedReport<'_>,
     pending: &rusqlite::Connection,
     tail_table: &str,
@@ -360,147 +152,14 @@ fn prepare_stats(
         summary_first_seq,
         rolled_up: *rolled_up,
     };
-    let tail = query_tail(pending, &key, accepted.0)?;
-    stage_stats_tail(lake, pending, &key, accepted.0, tail_table)?;
+    let filter = snapshot.pending();
+    let tail = query_tail(pending, &filter)?;
+    stage_stats_tail(lake, pending, &filter, tail_table)?;
     Ok((key, tail))
 }
 
-impl StatsService {
-    pub fn new() -> Self {
-        Self {
-            slots: Arc::new(Semaphore::new(REPORT_QUERY_SLOTS)),
-            waiting: Semaphore::new(REPORT_QUEUE_CAPACITY),
-            cache: Mutex::new(VecDeque::new()),
-        }
-    }
-
-    pub fn slots_in_use(&self) -> usize {
-        REPORT_QUERY_SLOTS - self.slots.available_permits()
-    }
-
-    pub fn try_report_slot(&self) -> Option<OwnedSemaphorePermit> {
-        Arc::clone(&self.slots).try_acquire_owned().ok()
-    }
-
-    pub async fn acquire_report_slot(&self) -> Option<OwnedSemaphorePermit> {
-        if let Some(slot) = self.try_report_slot() {
-            return Some(slot);
-        }
-
-        // Bound the number of pending futures. Dropping this future also frees its queue place.
-        let permit = if let Ok(_place) = self.waiting.try_acquire() {
-            tokio::time::timeout(
-                REPORT_QUEUE_TIMEOUT,
-                Arc::clone(&self.slots).acquire_owned(),
-            )
-            .await
-            .ok()
-            .and_then(Result::ok)
-        } else {
-            None
-        };
-        if permit.is_none()
-            && let Some(metrics) = crate::metrics::get()
-        {
-            metrics.report_rejections.inc();
-        }
-        permit
-    }
-
-    pub fn query(
-        &self,
-        spool_path: &Path,
-        archive: &Archive,
-        scope: StatsScope,
-        range: Range,
-        refresh: bool,
-    ) -> Result<(Stats, CacheStatus)> {
-        let mut lake = archive.connection()?;
-        let mut local = spool::open(spool_path)?;
-        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
-        let scoped = snapshot.for_site(scope, range)?;
-        let (key, tail) = prepare_stats(&scoped, &pending, "stats_tail")?;
-        pending.commit()?;
-        let result = self.compute(&scoped, key, tail, refresh)?;
-        snapshot.lake.commit()?;
-        Ok(result)
-    }
-
-    pub fn dashboard(
-        &self,
-        spool_path: &Path,
-        archive: &Archive,
-        scope: StatsScope,
-        range: Range,
-        refresh: bool,
-        config: &crate::model::Site,
-    ) -> Result<(Dashboard, CacheStatus)> {
-        let mut lake = archive.connection()?;
-        let mut local = spool::open(spool_path)?;
-        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
-        let scoped = snapshot.for_site(scope, range)?;
-        let (key, tail) = prepare_stats(&scoped, &pending, "stats_tail")?;
-        crate::breakdowns::stage_tail(&scoped, &pending)?;
-        pending.commit()?;
-        let (stats, status) = crate::metrics::operation("report_stats", || {
-            self.compute(&scoped, key, tail, refresh)
-        })?;
-        let breakdowns = crate::metrics::operation("report_breakdowns", || {
-            crate::breakdowns::compute(
-                &scoped,
-                &config.goals,
-                &config.funnels,
-                (
-                    crate::breakdowns::Section::All,
-                    crate::breakdowns::Measure::Visitors,
-                ),
-            )
-        })?;
-        snapshot.lake.commit()?;
-        Ok((Dashboard { stats, breakdowns }, status))
-    }
-
-    pub fn overview(
-        &self,
-        spool_path: &Path,
-        archive: &Archive,
-        sites: &[crate::model::Site],
-        range: Range,
-    ) -> Result<Vec<Stats>> {
-        let mut lake = archive.connection()?;
-        let mut local = spool::open(spool_path)?;
-        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
-        let mut prepared = Vec::with_capacity(sites.len());
-        // Stage every site's pending rows before letting go of the SQLite snapshot.
-        // Keep the archive transaction open while computing the full response.
-        for (index, site) in sites.iter().enumerate() {
-            let scope = StatsScope {
-                site: site.id.clone(),
-                hosts: site.report_hosts(),
-            };
-            let scoped = snapshot.for_site(scope, range)?;
-            let table = format!("overview_tail_{index}");
-            let (key, tail) = prepare_stats(&scoped, &pending, &table)?;
-            prepared.push((scoped, table, key, tail));
-        }
-        pending.commit()?;
-
-        let mut reports = Vec::with_capacity(prepared.len());
-        for (scoped, table, key, tail) in prepared {
-            snapshot.lake.execute_batch(&format!(
-                "CREATE TEMP VIEW stats_tail AS SELECT * FROM {table}"
-            ))?;
-            let (report, _) = self.compute(&scoped, key, tail, false)?;
-            snapshot
-                .lake
-                .execute_batch(&format!("DROP VIEW stats_tail; DROP TABLE {table}"))?;
-            reports.push(report);
-        }
-        snapshot.lake.commit()?;
-        Ok(reports)
-    }
-
-    fn compute(
+impl ReportingService {
+    pub(super) fn compute(
         &self,
         snapshot: &ScopedReport<'_>,
         key: CacheKey,
@@ -611,71 +270,17 @@ impl StatsService {
     }
 }
 
-pub struct StatsScope {
-    pub site: SiteId,
-    pub hosts: Vec<Hostname>,
-}
-
-impl StatsScope {
-    pub fn includes_rollups(
-        &self,
-        lake: &duckdb::Connection,
-        range: Range,
-        retention: archive::Retention,
-    ) -> Result<bool> {
-        if range.from.0 >= retention.before {
-            return Ok(false);
-        }
-        let start_day = range.from.0.div_euclid(UTC_DAY_SECONDS) * UTC_DAY_SECONDS;
-        let (first, last): (Option<i64>, Option<i64>) = lake.query_row(
-            "SELECT min(day), max(day) FROM archive.daily_counts
-             WHERE site = $1
-               AND day >= $3 AND day < $4 AND dimension IN ('pageviews', 'events')
-               AND host IN (SELECT unnest($2::JSON::VARCHAR[]))",
-            duckdb::params![
-                self.site.as_str(),
-                serde_json::to_string(&self.hosts)?,
-                start_day,
-                range.to.0,
-            ],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let (Some(first), Some(last)) = (first, last) else {
-            return Ok(false);
-        };
-        if range.interval == Interval::Hour
-            || first < range.from.0
-            || last + UTC_DAY_SECONDS > range.to.0
-        {
-            return Err(DailyRollupRange.into());
-        }
-        Ok(true)
-    }
-}
-
-fn query_tail(
-    local: &rusqlite::Connection,
-    key: &CacheKey,
-    accepted_through: i64,
-) -> Result<Vec<Aggregate>> {
-    let mut statement = local.prepare(
-        "SELECT (received_second / ?1) * ?1 AS bucket, host, count(*),
-                sum(CASE WHEN name = 'pageview' THEN 1 ELSE 0 END)
-         FROM pending
-         WHERE site = ?2 AND host IN (SELECT value FROM json_each(?3))
-           AND received_second >= ?4 AND received_second < ?5 AND seq > ?6 AND seq <= ?7
-         GROUP BY 1, 2",
-    )?;
+fn query_tail(local: &rusqlite::Connection, filter: &PendingScope<'_>) -> Result<Vec<Aggregate>> {
+    let mut statement = local.prepare(&metric_sql(&format!(
+        "SELECT (received_second / ?7) * ?7 AS bucket, host, count(*),
+                sum(CASE WHEN {{is_pageview}} THEN 1 ELSE 0 END)
+         {PENDING_FILTER}
+         GROUP BY 1, 2"
+    )))?;
+    let [site, hosts, from, to, archived, accepted] = filter.params();
+    let seconds = filter.range.interval.seconds();
     let rows = statement.query_map(
-        rusqlite::params![
-            key.range.interval.seconds(),
-            key.site.as_str(),
-            key.hosts_json.as_str(),
-            key.range.from.0,
-            key.range.to.0,
-            key.archived_through.0,
-            accepted_through,
-        ],
+        [site, hosts, from, to, archived, accepted, &seconds],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
     rows.map(|row| aggregate(row?, History::Raw)).collect()
@@ -687,13 +292,13 @@ fn query_archive(lake: &duckdb::Connection, key: &CacheKey) -> Result<Arc<Archiv
             counts: Arc::from([]),
         }));
     }
-    let mut statement = lake.prepare(
+    let mut statement = lake.prepare(&metric_sql(
         "WITH rolled_counts AS (
              SELECT day, host, sum(total)::BIGINT AS events,
-                    coalesce(sum(total) FILTER (WHERE dimension = 'pageviews'), 0)::BIGINT AS pageviews
+                    coalesce(sum(total) FILTER (WHERE dimension = '{pageviews_bucket}'), 0)::BIGINT AS pageviews
              FROM archive.daily_counts
              WHERE $7 AND site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
-               AND day >= $4 AND day < $5 AND dimension IN ('pageviews', 'events')
+               AND day >= $4 AND day < $5 AND dimension IN ('{pageviews_bucket}', '{custom_events_bucket}')
              GROUP BY day, host
          ), rolled_visits AS (
              SELECT day, host, max(events) AS events, max(unique_visitors) AS unique_visitors,
@@ -705,7 +310,7 @@ fn query_archive(lake: &duckdb::Connection, key: &CacheKey) -> Result<Arc<Archiv
              HAVING count(*) = 1
          )
          SELECT (received_second // CAST($1 AS BIGINT)) * CAST($1 AS BIGINT) AS bucket,
-                host, count(*), count(*) FILTER (WHERE name = 'pageview'), false, NULL, NULL
+                host, count(*), count(*) FILTER (WHERE {is_pageview}), false, NULL, NULL
          FROM archive.events
          WHERE site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
            AND received_second >= $4 AND received_second < $5 AND seq <= $6
@@ -722,7 +327,8 @@ fn query_archive(lake: &duckdb::Connection, key: &CacheKey) -> Result<Arc<Archiv
          SELECT c.day, c.host, c.events, c.pageviews, true, v.unique_visitors, v.total_visits
          FROM rolled_counts c
          LEFT JOIN rolled_visits v ON c.day = v.day AND c.host = v.host AND c.events = v.events",
-    )?;
+    ))?;
+    let (complete_from, complete_to) = key.range.complete_days(key.summary_after);
     let rows = statement.query_map(
         duckdb::params![
             key.range.interval.seconds(),
@@ -733,9 +339,8 @@ fn query_archive(lake: &duckdb::Connection, key: &CacheKey) -> Result<Arc<Archiv
             key.archived_through.0,
             key.rolled_up,
             key.summary_first_seq,
-            ((key.range.from.0 + UTC_DAY_SECONDS - 1) / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
-                .max(key.summary_after),
-            key.range.to.0 / UTC_DAY_SECONDS * UTC_DAY_SECONDS,
+            complete_from,
+            complete_to,
         ],
         |row| {
             let history = if row.get(4)? {
@@ -841,30 +446,20 @@ fn as_utc(second: UnixSecond) -> DateTime<Utc> {
 fn stage_stats_tail(
     lake: &duckdb::Connection,
     local: &rusqlite::Connection,
-    key: &CacheKey,
-    accepted: i64,
+    filter: &PendingScope<'_>,
     table: &str,
 ) -> Result<()> {
     lake.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE {table}
          (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR)"
     ))?;
-    if accepted <= key.archived_through.0 {
+    if filter.accepted_through <= filter.archived_through {
         return Ok(());
     }
-    let mut statement = local.prepare(
-        "SELECT host, received_second, name, details FROM pending
-         WHERE site = ?1 AND host IN (SELECT value FROM json_each(?2))
-           AND received_second >= ?3 AND received_second < ?4 AND seq > ?5 AND seq <= ?6",
-    )?;
-    let mut rows = statement.query(rusqlite::params![
-        key.site.as_str(),
-        key.hosts_json,
-        key.range.from.0,
-        key.range.to.0,
-        key.archived_through.0,
-        accepted,
-    ])?;
+    let mut statement = local.prepare(&format!(
+        "SELECT host, received_second, name, details {PENDING_FILTER}"
+    ))?;
+    let mut rows = statement.query(filter.params())?;
     let mut tail = lake.appender_to_catalog_and_db(table, "temp", "main")?;
     while let Some(row) = rows.next()? {
         tail.append_row(duckdb::params![
@@ -884,12 +479,10 @@ fn prepare_visits(
     first_seq: Option<i64>,
     visitor_first_seq: Option<i64>,
 ) -> Result<()> {
-    let from = ((key.range.from.0 + UTC_DAY_SECONDS - 1) / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
-        .max(key.summary_after);
-    let to = key.range.to.0 / UTC_DAY_SECONDS * UTC_DAY_SECONDS;
+    let (from, to) = key.range.complete_days(key.summary_after);
     lake.execute_batch("DROP TABLE IF EXISTS temp.report_visits")?;
     lake.execute(
-        include_str!("stats_visits.sql"),
+        &metric_sql(include_str!("../../sql/reports/stats_visits.sql")),
         duckdb::params![
             key.site.as_str(),
             key.hosts_json,
@@ -1009,12 +602,17 @@ fn visit_metrics<'a>(
 }
 
 #[cfg(test)]
+use super::{Archive, Dashboard, ReportSnapshot, SiteScope, spool};
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{REPORT_QUERY_SLOTS, REPORT_QUEUE_CAPACITY};
+    use std::collections::VecDeque;
 
     #[tokio::test]
     async fn report_queue_bounds_waiters_and_hands_off_slots_in_order() {
-        let service = StatsService::new();
+        let service = ReportingService::new();
         let mut running = Vec::new();
         for _ in 0..REPORT_QUERY_SLOTS {
             running.push(service.acquire_report_slot().await.unwrap());
@@ -1042,7 +640,7 @@ mod tests {
 
     #[tokio::test]
     async fn report_queue_timeout_releases_its_place() {
-        let service = StatsService::new();
+        let service = ReportingService::new();
         let _running = service
             .slots
             .acquire_many(REPORT_QUERY_SLOTS as u32)
@@ -1054,7 +652,7 @@ mod tests {
 
     #[test]
     fn poisoned_cache_is_bypassed_for_reads_and_writes() {
-        let service = StatsService::new();
+        let service = ReportingService::new();
         let key = || CacheKey {
             site: SiteId::try_from("one".to_owned()).unwrap(),
             hosts_json: r#"["a.test","b.test"]"#.into(),
@@ -1102,10 +700,10 @@ mod tests {
                 (2, 'one', 'a.test', 'pageview', 172802, '{\"visitor_id\":\"v1\",\"session_id\":\"s1\"}');",
         )?;
         lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("../../sql/schema/event_columns.sql"))?;
+        lake.execute_batch(include_str!("../../sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("../../sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1144,8 +742,15 @@ mod tests {
             Hostname::try_from("b.test".to_owned())?,
         ];
         let archived = query_archive(&lake, &key)?;
-        let tail = query_tail(&local, &key, 4)?;
-        stage_stats_tail(&lake, &local, &key, 4, "stats_tail")?;
+        let filter = PendingScope {
+            site: key.site.as_str(),
+            hosts_json: &key.hosts_json,
+            range: key.range,
+            archived_through: key.archived_through,
+            accepted_through: Sequence(4),
+        };
+        let tail = query_tail(&local, &filter)?;
+        stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
         prepare_visits(&lake, &key, None, None)?;
         let (_, daily) = visit_metrics(
             &lake,
@@ -1175,8 +780,15 @@ mod tests {
         assert_eq!(json["series"][2]["unique_visitors"], 2);
 
         local.execute("UPDATE pending SET received_second = 5 WHERE seq = 3", [])?;
-        let tail = query_tail(&local, &key, 4)?;
-        stage_stats_tail(&lake, &local, &key, 4, "stats_tail")?;
+        let filter = PendingScope {
+            site: key.site.as_str(),
+            hosts_json: &key.hosts_json,
+            range: key.range,
+            archived_through: key.archived_through,
+            accepted_through: Sequence(4),
+        };
+        let tail = query_tail(&local, &filter)?;
+        stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
         prepare_visits(&lake, &key, None, None)?;
         let (_, daily) = visit_metrics(
             &lake,
@@ -1204,12 +816,15 @@ mod tests {
                 (6,'other','b.test',210,'pageview');
              INSERT INTO archive.events SELECT * FROM stage;",
         )?;
-        lake.execute_batch(include_str!("retention_schema.sql"))?;
+        lake.execute_batch(include_str!("../../sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("../../sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
-        lake.execute(include_str!("recent_summary.sql"), [6])?;
+        lake.execute(
+            &metric_sql(include_str!("../../sql/summaries/recent_summary.sql")),
+            [6],
+        )?;
         let mut key = CacheKey {
             site: SiteId::try_from("one".to_owned())?,
             hosts_json: r#"["a.test"]"#.into(),
@@ -1298,7 +913,7 @@ mod tests {
                 ('a.test', 60, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s2'));",
         )?;
         lake.execute_batch(
-            &include_str!("recent_summary_schema.sql")
+            &include_str!("../../sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
@@ -1306,7 +921,7 @@ mod tests {
              UPDATE archive.events SET visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
                  details = json_merge_patch(details, '{\"visitor_id\":null}') WHERE seq IN (1,2);",
         )?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
+        lake.execute_batch(include_str!("../../sql/schema/event_columns.sql"))?;
         let mut key = CacheKey {
             site: SiteId::try_from("one".to_owned())?,
             hosts_json: r#"["a.test"]"#.into(),
@@ -1357,8 +972,16 @@ mod tests {
         lake.execute_batch(
             "CREATE TEMP TABLE stage AS SELECT seq, site, host, received_second, name, details FROM archive.events WHERE seq >= 2;",
         )?;
-        lake.execute(include_str!("recent_session_metrics.sql"), [3])?;
-        lake.execute(include_str!("recent_daily_visitors.sql"), [3])?;
+        lake.execute(
+            &metric_sql(include_str!(
+                "../../sql/summaries/recent_session_metrics.sql"
+            )),
+            [3],
+        )?;
+        lake.execute(
+            include_str!("../../sql/summaries/recent_daily_visitors.sql"),
+            [3],
+        )?;
         lake.execute_batch(
             "DELETE FROM stage;
              INSERT INTO stage VALUES
@@ -1368,8 +991,16 @@ mod tests {
                 (7,'one','b.test',25,'signup',json_object('session_id','s1'));
              INSERT INTO archive.events BY NAME SELECT * FROM stage WHERE seq > 3;",
         )?;
-        lake.execute(include_str!("recent_session_metrics.sql"), [7])?;
-        lake.execute(include_str!("recent_daily_visitors.sql"), [7])?;
+        lake.execute(
+            &metric_sql(include_str!(
+                "../../sql/summaries/recent_session_metrics.sql"
+            )),
+            [7],
+        )?;
+        lake.execute(
+            include_str!("../../sql/summaries/recent_daily_visitors.sql"),
+            [7],
+        )?;
         // Typed-only legacy events can be summarized during a backfill.
         lake.execute(
             "INSERT INTO archive.recent_daily_visitors VALUES
@@ -1395,3 +1026,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "reporting_tests.rs"]
+mod reconciliation;

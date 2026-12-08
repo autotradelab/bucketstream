@@ -10,9 +10,9 @@ mod http;
 mod metrics;
 mod model;
 mod referrers;
+mod reporting;
 mod site_manifest;
 mod spool;
-mod stats;
 mod telemetry;
 mod user_agents;
 mod visitor;
@@ -138,7 +138,7 @@ async fn serve() -> Result<()> {
             config.ingest_ip_burst,
         ),
         archive,
-        stats: stats::StatsService::new(),
+        reporting: reporting::service::ReportingService::new(),
         telemetry,
         daily_visitor_key: daily_visitor_key.clone(),
         _process_lock: process_lock,

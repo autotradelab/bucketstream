@@ -3,7 +3,7 @@ path_rows AS NOT MATERIALIZED (
            ($11 OR NOT coalesce(seq >= $6 AND day >= $7 AND day < $8, false))
              AND coalesce(typed_attributes.session_id, json_extract_string(details, '$.session_id')) IS NOT NULL AS session_edge
     FROM events
-    WHERE name = 'pageview' AND path IS NOT NULL AND seq >= $9 AND seq <= $10
+    WHERE {is_pageview} AND path IS NOT NULL AND seq >= $9 AND seq <= $10
 )
 SELECT seq, CASE WHEN session_edge THEN path END,
        CASE WHEN p.prefix IS NOT NULL AND short.label IS NULL THEN path END

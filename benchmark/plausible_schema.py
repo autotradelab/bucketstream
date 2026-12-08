@@ -44,7 +44,7 @@ def fixture(data, prefix, typed, endpoint, s3):
                 path VARCHAR, received_second BIGINT, details VARCHAR
             );""")
         if typed:
-            db.execute((ROOT / "src/event_columns.sql").read_text())
+            db.execute((ROOT / "src/sql/schema/event_columns.sql").read_text())
         site = {
             "id": SITE,
             "host": SITE,
@@ -62,7 +62,7 @@ def fixture(data, prefix, typed, endpoint, s3):
             Bucket=BUCKET, Key=f"{prefix}/sites.json", Body=json.dumps([site]).encode()
         )
         archive = (
-            (ROOT / "src/archive_events.sql").read_text()
+            (ROOT / "src/sql/ingest/archive_events.sql").read_text()
             if typed
             else f"""
             INSERT INTO archive.events ({BASE_COLUMNS}, visitor_id)

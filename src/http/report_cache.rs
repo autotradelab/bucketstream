@@ -3,7 +3,7 @@ use super::{ApiResult, json_error};
 use crate::{
     config,
     model::{Hostname, SiteId, Sites},
-    stats::Range,
+    reporting::Range,
 };
 use actix_web::{HttpResponse, http::StatusCode, web::Bytes};
 use std::{
@@ -229,10 +229,11 @@ mod tests {
     use tokio::sync::oneshot;
 
     fn key() -> Key {
-        let range = Query::<crate::stats::StatsQuery>::from_query("from=2026-01-01&to=2026-01-02")
-            .unwrap()
-            .range()
-            .unwrap();
+        let range =
+            Query::<crate::reporting::ReportQuery>::from_query("from=2026-01-01&to=2026-01-02")
+                .unwrap()
+                .range()
+                .unwrap();
         Key {
             manifest: Weak::new(),
             site: Some(SiteId::try_from("analytics".to_owned()).unwrap()),

@@ -4,7 +4,7 @@ WITH identified AS (
            json_extract_string(details, '$.session_id') AS session_id
     FROM stage
 )
-SELECT day, site, host, $1, session_id, count(*), count(*) FILTER (WHERE name = 'pageview'),
+SELECT day, site, host, $1, session_id, count(*), count(*) FILTER (WHERE {is_pageview}),
        min(received_second), max(received_second)
 FROM identified WHERE session_id IS NOT NULL
 GROUP BY day, site, host, session_id;

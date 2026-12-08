@@ -66,7 +66,7 @@ impl Registry {
         name: &EventName,
         enabled: bool,
     ) -> Result<bool, CreateError> {
-        if name.as_str() == "pageview" {
+        if name.as_str() == EventName::PAGEVIEW {
             return Err(CreateError::Invalid(
                 "pageview is reserved for page tracking",
             ));

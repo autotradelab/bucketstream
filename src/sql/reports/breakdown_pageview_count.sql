@@ -5,7 +5,7 @@ SELECT (
        AND dimension = '_referrer_total')
     + (SELECT count(*) FROM archive.events
        WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-         AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND name = 'pageview'
+         AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND {is_pageview}
          AND NOT coalesce(seq >= $6 AND received_second >= $7 AND received_second < $8, false))
-    + (SELECT count(*) FROM report_tail WHERE name = 'pageview')
+    + (SELECT count(*) FROM report_tail WHERE {is_pageview})
 )::BIGINT;

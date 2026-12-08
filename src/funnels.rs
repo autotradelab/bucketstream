@@ -3,9 +3,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::breakdowns::ReportPaths;
 use crate::model::{EventName, Sequence};
-use crate::stats::{Range, StatsScope};
+use crate::reporting::sql::ReportPaths;
+use crate::reporting::{Range, SiteScope, metric_sql};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(
@@ -45,7 +45,7 @@ impl Funnel {
                         "Use an exact page path starting with / and without a query or fragment",
                     );
                 }
-                Step::Event(name) if name.as_str() == "pageview" => {
+                Step::Event(name) if name.as_str() == EventName::PAGEVIEW => {
                     return Err("Use a page step to match a pageview");
                 }
                 _ => {}
@@ -67,28 +67,9 @@ pub struct ResultRow {
 const MAX_MATCHING_ROWS: usize = 250_000;
 const MAX_STEP_CHECKS: usize = 4_000_000;
 
-const EVENTS: &str = concat!(
-    include_str!("breakdown_events.sql"),
-    "
-    tokens AS (
-        SELECT step.kind = 'page' AS is_page, step.value AS label, idx - 1 AS token
-        FROM unnest($6::JSON::STRUCT(kind VARCHAR, value VARCHAR)[]) WITH ORDINALITY AS t(step, idx)
-    ), bounded AS (
-        SELECT host, seq, CASE WHEN typed_attributes IS NOT NULL THEN typed_attributes.session_id
-                              ELSE json_extract_string(details, '$.session_id') END AS session_id, token
-        FROM events JOIN tokens ON (name = 'pageview') = is_page
-            AND CASE WHEN name = 'pageview' THEN path ELSE name END = label
-        WHERE session_id IS NOT NULL
-        LIMIT $7
-    )
-    SELECT host, session_id, token, count(*) OVER () AS matched FROM bounded
-    QUALIFY matched < $7 OR row_number() OVER () = 1
-    ORDER BY host, session_id, seq"
-);
-
 pub fn count(
     lake: &duckdb::Connection,
-    scope: &StatsScope,
+    scope: &SiteScope,
     range: Range,
     watermark: Sequence,
     definitions: &[Funnel],
@@ -103,7 +84,7 @@ pub fn count(
 
 fn count_with_limit(
     lake: &duckdb::Connection,
-    scope: &StatsScope,
+    scope: &SiteScope,
     range: Range,
     watermark: Sequence,
     definitions: &[Funnel],
@@ -128,23 +109,19 @@ fn count_with_limit(
         }
         programs.push(program);
     }
-    let staged;
-    let sql = if paths == ReportPaths::All {
-        EVENTS
-    } else {
-        let scoped = EVENTS.replace("FROM archive.events", "FROM report_ranked_archive_events");
-        staged = if paths == ReportPaths::Prefetched {
-            scoped.replace(
-                "FROM events JOIN tokens",
-                "FROM (SELECT e.* EXCLUDE (path), p.session_path AS path
-                   FROM events e LEFT JOIN report_ranked_event_paths p USING (seq)) JOIN tokens",
-            )
-        } else {
-            scoped
-        };
-        &staged
+    let source = match paths {
+        ReportPaths::All | ReportPaths::Shortlist => "events",
+        ReportPaths::Prefetched => {
+            "(SELECT e.* EXCLUDE (path), p.session_path AS path
+            FROM events e LEFT JOIN report_ranked_event_paths p USING (seq))"
+        }
     };
-    let mut statement = lake.prepare(sql)?;
+    let sql = paths.events("")
+        + &format!(
+            include_str!("sql/reports/funnel_matches.sql"),
+            source = source
+        );
+    let mut statement = lake.prepare(&metric_sql(&sql))?;
     let mut events = statement.query(duckdb::params![
         scope.site.as_str(),
         serde_json::to_string(&scope.hosts)?,
@@ -186,7 +163,7 @@ fn count_with_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{model::SiteId, stats::StatsQuery};
+    use crate::{model::SiteId, reporting::ReportQuery};
 
     #[test]
     fn counts_ordered_steps_across_archive_and_tail() -> Result<()> {
@@ -215,16 +192,16 @@ mod tests {
           (16,'one.test','/else','signup','{"session_id":"partial"}');
         "#)?;
         lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         let funnel: Funnel = serde_json::from_str(
             r#"{"name":"Signup","steps":[{"kind":"page","value":"/pricing"},{"kind":"event","value":"signup"},{"kind":"event","value":"signup"}]}"#,
         )?;
-        let range = serde_json::from_str::<StatsQuery>(
+        let range = serde_json::from_str::<ReportQuery>(
             r#"{"from":"1970-01-01T00:00:10Z","to":"1970-01-02"}"#,
         )?
         .range()
         .unwrap();
-        let scope = StatsScope {
+        let scope = SiteScope {
             site: SiteId::try_from("one".to_owned())?,
             hosts: vec![
                 "one.test".to_owned().try_into()?,
@@ -311,12 +288,12 @@ mod tests {
             CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);
         "#)?;
         lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("event_columns.sql"))?;
+        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         let funnel: Funnel = serde_json::from_str(
             r#"{"name":"Path and event share a label","steps":[{"kind":"page","value":"/start"},{"kind":"event","value":"/start"}]}"#,
         )?;
         let definitions = [funnel];
-        let scope = StatsScope {
+        let scope = SiteScope {
             site: SiteId::try_from("one".to_owned())?,
             hosts: vec![
                 "a.test".to_owned().try_into()?,
@@ -324,7 +301,7 @@ mod tests {
             ],
         };
         let range =
-            serde_json::from_str::<StatsQuery>(r#"{"from":"1970-01-01","to":"1970-01-04"}"#)?
+            serde_json::from_str::<ReportQuery>(r#"{"from":"1970-01-01","to":"1970-01-04"}"#)?
                 .range()
                 .unwrap();
         let full = count(
@@ -348,7 +325,7 @@ mod tests {
             )?
             .is_none()
         );
-        let single = StatsScope {
+        let single = SiteScope {
             hosts: vec!["a.test".to_owned().try_into()?],
             ..scope
         };

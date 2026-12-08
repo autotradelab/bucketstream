@@ -3,5 +3,5 @@ SELECT day, site, host, ((seq - 1) // 65536) * 65536 + 1 AS first_seq,
        count(*) AS pageviews,
        bool_or(visitor IS NOT NULL) AS has_visitor, bool_or(session_id IS NOT NULL) AS has_session
 FROM page_prefix_events
-WHERE name = 'pageview' AND path IS NOT NULL
+WHERE {is_pageview} AND path IS NOT NULL
 GROUP BY ALL;

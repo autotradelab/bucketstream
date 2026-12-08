@@ -95,6 +95,8 @@ impl TryFrom<String> for EventName {
 }
 
 impl EventName {
+    pub(crate) const PAGEVIEW: &str = "pageview";
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -203,7 +205,9 @@ impl Sites {
                 ensure!(names.insert(funnel.name.as_str()), "duplicate funnel name");
             }
             ensure!(
-                site.goals.iter().all(|goal| goal.as_str() != "pageview")
+                site.goals
+                    .iter()
+                    .all(|goal| goal.as_str() != EventName::PAGEVIEW)
                     && site
                         .goals
                         .iter()

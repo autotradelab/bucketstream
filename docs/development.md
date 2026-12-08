@@ -68,6 +68,12 @@ Rust tests need the DuckDB 2.0.1 shared library described above. CI downloads th
 
 To apply Biome's safe fixes and organize imports, run `pnpm --dir web run check --write`.
 
+## Browser report regressions
+
+Run `./scripts/browser-tests/run.sh` with Docker Compose, Node.js 24, npm, and Google Chrome installed. The runner builds the dashboard and server in an isolated Compose project, ingests real pageviews, and removes its containers and volumes on exit. The same command runs in the dashboard CI workflow.
+
+The tests watch the rendered counts while the Netherlands popup stays open through a dashboard refresh, and while the all-sites overview serves a cached response and then refreshes its site cards. The overview check waits through the real 30-second report cache lifetime.
+
 ## Verify recovery
 
 With the DuckDB CLI, jq, and sqlite3 installed alongside the host development dependencies, run the [recovery proof](../scripts/prove-restart.sh).
@@ -89,6 +95,6 @@ The proof creates a disposable RustFS instance and checks site setup, live repor
 | [src/http/](../src/http/) | Collector, reporting, and site-administration routes, request validation, and HTTP responses |
 | [src/model.rs](../src/model.rs), [src/site_manifest.rs](../src/site_manifest.rs) | Site and event types, hostname lookup, and the S3 site registry |
 | [src/spool.rs](../src/spool.rs), [src/archive.rs](../src/archive.rs) | Durable ingestion, archiving, and compaction |
-| [src/stats.rs](../src/stats.rs), [src/breakdowns.rs](../src/breakdowns.rs), [src/breakdowns.sql](../src/breakdowns.sql) | Live-data integration for historical totals and breakdowns |
+| [src/reporting/service.rs](../src/reporting/service.rs), [src/breakdowns.rs](../src/breakdowns.rs), [src/sql/reports/breakdowns.sql](../src/sql/reports/breakdowns.sql) | Live-data integration for historical totals and breakdowns |
 | [src/telemetry.rs](../src/telemetry.rs), [src/visitor.rs](../src/visitor.rs) | Attribution, geography, device enrichment, and daily visitor IDs |
 | [web/src](../web/src), [web/tracker/src](../web/tracker/src) | React dashboard and standalone TypeScript tracker |

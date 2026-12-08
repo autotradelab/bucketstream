@@ -6,7 +6,7 @@ page_dimensions AS (
             ['pages','channels','sources','campaigns','countries','regions','cities',
              'browsers','operating_systems','devices','campaign_sources','campaign_media',
              'campaign_content','campaign_terms','referrers','_referrer_coverage'],
-            [path,channel,source,campaign,country_name,region,city,browser,operating_system,device,
+            [{dimension_path},channel,source,campaign,country_name,region,city,browser,operating_system,device,
              campaign_source,campaign_medium,campaign_content,campaign_term,referrer_host,
              CASE WHEN referrer_host_recorded = 'true' THEN 'recorded' ELSE 'unavailable' END],
             [NULL,NULL,NULL,NULL,country_name,country_name,country_name,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL]

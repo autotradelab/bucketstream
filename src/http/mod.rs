@@ -6,7 +6,9 @@ mod report_cache;
 mod reports;
 mod sites;
 
-use crate::{archive, config, site_manifest, spool, stats, telemetry, visitor};
+use crate::{
+    archive, config, reporting::service::ReportingService, site_manifest, spool, telemetry, visitor,
+};
 use actix_web::{
     HttpResponse, ResponseError,
     error::InternalError,
@@ -35,7 +37,7 @@ pub(crate) struct State {
     pub(crate) cors_max_age: Option<u32>,
     pub(crate) ingest_rate_limit: IngestRateLimit,
     pub(crate) archive: Arc<archive::Archive>,
-    pub(crate) stats: stats::StatsService,
+    pub(crate) reporting: ReportingService,
     pub(crate) telemetry: telemetry::Collector,
     pub(crate) daily_visitor_key: Arc<visitor::DailyKey>,
     pub(crate) _process_lock: Arc<fs::File>,
