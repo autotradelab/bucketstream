@@ -96,6 +96,14 @@ pub(super) async fn historical_stats(
     historical(state, site, query, Kind::Stats).await
 }
 
+pub(super) async fn historical_dashboard(
+    state: web::Data<State>,
+    site: web::Path<SiteId>,
+    query: web::Query<stats::StatsQuery>,
+) -> ApiResult {
+    historical(state, site, query, Kind::Dashboard).await
+}
+
 pub(super) async fn historical_breakdowns(
     state: web::Data<State>,
     site: web::Path<SiteId>,
@@ -109,6 +117,69 @@ pub(super) async fn historical_breakdowns(
         measure: query.measure,
     };
     historical(state, site, query, kind).await
+}
+
+pub(super) async fn historical_overview(
+    state: web::Data<State>,
+    query: web::Query<stats::StatsQuery>,
+) -> ApiResult {
+    if query.host.is_some() {
+        return Ok(json_error(
+            StatusCode::BAD_REQUEST,
+            "overview includes all configured hosts",
+        ));
+    }
+    let range = match query.range() {
+        Ok(range) => range,
+        Err(message) => return Ok(json_error(StatusCode::BAD_REQUEST, message)),
+    };
+    let sites = state.sites.snapshot();
+    let key = Key {
+        manifest: std::sync::Arc::downgrade(&sites),
+        site: None,
+        host: None,
+        range,
+        kind: Kind::Overview,
+    };
+    serve_historical(state, key, query.refresh, move |state| {
+        let mut reports = crate::metrics::operation("report_overview", || {
+            state
+                .stats
+                .overview(&state.spool_path, &state.archive, sites.ordered(), range)
+        })?;
+        for report in &mut reports {
+            report.canonicalize_hosts(&sites);
+        }
+        #[derive(Serialize)]
+        struct Website<'a> {
+            id: &'a SiteId,
+            host: &'a Hostname,
+        }
+
+        #[derive(Serialize)]
+        struct Overview<'a> {
+            sites: Vec<Website<'a>>,
+            reports: Vec<stats::Stats>,
+        }
+
+        let websites = sites
+            .ordered()
+            .iter()
+            .map(|site| Website {
+                id: &site.id,
+                host: &site.host,
+            })
+            .collect();
+        Ok(Payload {
+            body: serde_json::to_vec(&Overview {
+                sites: websites,
+                reports,
+            })?
+            .into(),
+            archive: None,
+        })
+    })
+    .await
 }
 
 async fn historical(
@@ -129,12 +200,89 @@ async fn historical(
     };
     let key = Key {
         manifest: std::sync::Arc::downgrade(&sites),
-        site: site_id.clone(),
+        site: Some(site_id.clone()),
         host: query.host.as_ref().map(|h| sites.canonical_host(h)),
         range,
         kind,
     };
     let refresh = query.refresh;
+    serve_historical(state, key, refresh, move |state| {
+        let scope = stats::StatsScope {
+            site: site_id,
+            hosts,
+        };
+        match kind {
+            Kind::Overview => anyhow::bail!("overview used the site report route"),
+            Kind::Stats => {
+                let (mut report, archive) = crate::metrics::operation("report_stats", || {
+                    state
+                        .stats
+                        .query(&state.spool_path, &state.archive, scope, range, refresh)
+                })?;
+                report.canonicalize_hosts(&sites);
+                Ok(Payload {
+                    body: serde_json::to_vec(&report)?.into(),
+                    archive: Some(archive.as_str()),
+                })
+            }
+            Kind::Dashboard => {
+                let config = sites
+                    .get(&scope.site)
+                    .expect("validated site in immutable snapshot");
+                let (mut report, archive) = state.stats.dashboard(
+                    &state.spool_path,
+                    &state.archive,
+                    scope,
+                    range,
+                    refresh,
+                    config,
+                )?;
+                report.stats.canonicalize_hosts(&sites);
+                report
+                    .breakdowns
+                    .resolve_source_icons(|label| state.telemetry.source_icon_host(label));
+                Ok(Payload {
+                    body: serde_json::to_vec(&report)?.into(),
+                    archive: Some(archive.as_str()),
+                })
+            }
+            Kind::Breakdowns {
+                funnels,
+                section,
+                measure,
+            } => {
+                let config = sites
+                    .get(&scope.site)
+                    .expect("validated site in immutable snapshot");
+                let mut report = crate::metrics::operation("report_breakdowns", || {
+                    breakdowns::query(
+                        &state.spool_path,
+                        &state.archive,
+                        scope,
+                        range,
+                        &config.goals,
+                        if funnels { &config.funnels } else { &[] },
+                        (section, measure),
+                    )
+                })?;
+                report.resolve_source_icons(|label| state.telemetry.source_icon_host(label));
+                Ok(Payload {
+                    body: serde_json::to_vec(&report)?.into(),
+                    archive: None,
+                })
+            }
+        }
+    })
+    .await
+}
+
+async fn serve_historical(
+    state: web::Data<State>,
+    key: Key,
+    refresh: bool,
+    load: impl FnOnce(web::Data<State>) -> anyhow::Result<Payload> + Send + 'static,
+) -> ApiResult {
+    let kind = key.kind;
     let cache = state.report_cache.clone();
     cache
         .serve(key, refresh, move |background| async move {
@@ -150,57 +298,9 @@ async fn historical(
                     .observe(waiting.elapsed().as_secs_f64());
             }
             let slot = slot.ok_or(BUSY)?;
-            let result = web::block(move || -> anyhow::Result<Payload> {
+            let result = web::block(move || {
                 let _slot = slot;
-                let scope = stats::StatsScope {
-                    site: site_id,
-                    hosts,
-                };
-                match kind {
-                    Kind::Stats => {
-                        let (mut report, archive) =
-                            crate::metrics::operation("report_stats", || {
-                                state.stats.query(
-                                    &state.spool_path,
-                                    &state.archive,
-                                    scope,
-                                    range,
-                                    refresh,
-                                )
-                            })?;
-                        report.canonicalize_hosts(&sites);
-                        Ok(Payload {
-                            body: serde_json::to_vec(&report)?.into(),
-                            archive: Some(archive.as_str()),
-                        })
-                    }
-                    Kind::Breakdowns {
-                        funnels,
-                        section,
-                        measure,
-                    } => {
-                        let config = sites
-                            .get(&scope.site)
-                            .expect("validated site in immutable snapshot");
-                        let mut report = crate::metrics::operation("report_breakdowns", || {
-                            breakdowns::query(
-                                &state.spool_path,
-                                &state.archive,
-                                scope,
-                                range,
-                                &config.goals,
-                                if funnels { &config.funnels } else { &[] },
-                                (section, measure),
-                            )
-                        })?;
-                        report
-                            .resolve_source_icons(|label| state.telemetry.source_icon_host(label));
-                        Ok(Payload {
-                            body: serde_json::to_vec(&report)?.into(),
-                            archive: None,
-                        })
-                    }
-                }
+                load(state)
             })
             .await
             .map_err(|_| {
@@ -221,6 +321,8 @@ async fn historical(
                     StatusCode::SERVICE_UNAVAILABLE,
                     match kind {
                         Kind::Stats => "historical stats are temporarily unavailable",
+                        Kind::Overview => "historical overview is temporarily unavailable",
+                        Kind::Dashboard => "historical dashboard is temporarily unavailable",
                         Kind::Breakdowns { .. } => {
                             "historical breakdowns are temporarily unavailable"
                         }

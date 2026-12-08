@@ -1,53 +1,31 @@
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query"
-import {
-  type Range,
-  readBreakdowns,
-  readStats,
-  type Site,
-  staleReportInterval,
-  statsKey,
-} from "./api"
-import type { BreakdownSection, Measure } from "./reporting"
+import { queryOptions, skipToken } from "@tanstack/react-query"
+import { type Range, readDashboard, readOverview, type Site, staleReportInterval } from "./api"
 
 export const reportCacheOptions = {
   staleTime: 30_000,
   refetchInterval: staleReportInterval,
 }
 
-export function statsQueryOptions(site: string | undefined, range: Range, host?: string) {
+export function overviewQueryOptions(sites: Site[], range: Range) {
   return queryOptions({
-    queryKey: statsKey(site, range, host),
-    queryFn: site ? ({ signal }) => readStats(site, range, host, false, signal) : skipToken,
+    queryKey: ["bucketstream", "overview", range, sites.map(({ id }) => id)],
+    enabled: sites.length > 0,
+    queryFn: ({ signal }) => readOverview(range, signal),
     ...reportCacheOptions,
+    retry: 1,
   })
 }
 
-export type BreakdownScope = { site?: Site; host?: string; range: Range }
-export const scopeKey = ({ site, host, range }: BreakdownScope) =>
-  ["bucketstream", "scoped-breakdowns", site?.id, host, range, site?.goals, site?.funnels] as const
+export const dashboardKey = (site: Site | undefined, range: Range, host?: string) =>
+  ["bucketstream", "dashboard", site?.id, host, range, site?.goals, site?.funnels] as const
 
-export function useScopedBreakdown(
-  scope: BreakdownScope,
-  section: BreakdownSection,
-  measure: Measure,
-  enabled: boolean,
-) {
-  const { site, host, range } = scope
-  const queryKey = [...scopeKey(scope), section, measure] as const
-  return useQuery({
+export function dashboardQueryOptions(site: Site | undefined, range: Range, host?: string) {
+  const queryKey = dashboardKey(site, range, host)
+  return queryOptions({
     queryKey,
-    enabled,
     queryFn: site
       ? ({ signal, client }) =>
-          readBreakdowns(
-            site.id,
-            range,
-            host,
-            signal,
-            section === "visible" && !!site.funnels?.length,
-            client.getQueryState(queryKey)?.isInvalidated === true,
-            { section, measure },
-          )
+          readDashboard(site.id, range, host, client.getQueryState(queryKey)?.isInvalidated, signal)
       : skipToken,
     ...reportCacheOptions,
     retry: 1,

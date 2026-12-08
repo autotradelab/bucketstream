@@ -4,10 +4,10 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    archive::{self, Archive},
+    archive::Archive,
     config::{BREAKDOWN_RANK_LIMIT, UTC_DAY_SECONDS},
     spool,
-    stats::{Range, StatsScope},
+    stats::{Range, ReportSnapshot, ScopedReport, StatsScope},
 };
 
 #[derive(Clone, Copy, Debug, Ord, PartialOrd, PartialEq, Eq, Deserialize, Serialize)]
@@ -564,19 +564,74 @@ pub fn query(
     selection: (Section, Measure),
 ) -> Result<Report> {
     let mut lake = archive.connection()?;
+    let mut local = spool::open(spool_path)?;
+    let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
+    let scoped = snapshot.for_site(scope, range)?;
+    stage_tail(&scoped, &pending)?;
+    pending.commit()?;
+    let report = compute(&scoped, goals, definitions, selection)?;
+    snapshot.lake.commit()?;
+    Ok(report)
+}
+
+pub(crate) fn stage_tail(report: &ScopedReport<'_>, pending: &rusqlite::Connection) -> Result<()> {
+    let ScopedReport {
+        lake,
+        scope,
+        hosts_json,
+        range,
+        watermark,
+        accepted,
+        ..
+    } = report;
     lake.execute_batch(
         "CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);",
     )?;
-    let hosts_json = serde_json::to_string(&scope.hosts)?;
-    let mut local = spool::open(spool_path)?;
-    let retention_guard = archive.pin_retention()?;
-    let local_snapshot = local.transaction()?;
-    let accepted = spool::accepted_sequence(&local_snapshot)?;
-    let snapshot = lake.transaction()?;
-    let archived = archive::watermark(&snapshot)?;
-    let watermark = archived.min(accepted);
-    let retention = archive::retention(&snapshot)?;
-    drop(retention_guard);
+    let mut statement = pending.prepare(
+        "SELECT seq,host,path,name,details FROM pending
+         WHERE site = ?1 AND host IN (SELECT value FROM json_each(?2))
+           AND received_second >= ?3 AND received_second < ?4 AND seq > ?5 AND seq <= ?6",
+    )?;
+    let mut rows = statement.query(rusqlite::params![
+        scope.site.as_str(),
+        hosts_json.as_str(),
+        range.from.0,
+        range.to.0,
+        watermark.0,
+        accepted.0
+    ])?;
+    let mut appender = lake.appender_to_catalog_and_db("report_tail", "temp", "main")?;
+    while let Some(row) = rows.next()? {
+        appender.append_row(duckdb::params![
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Option<String>>(4)?,
+        ])?;
+    }
+    appender.flush()?;
+    Ok(())
+}
+
+pub(crate) fn compute(
+    report: &ScopedReport<'_>,
+    goals: &[crate::model::EventName],
+    definitions: &[crate::funnels::Funnel],
+    selection: (Section, Measure),
+) -> Result<Report> {
+    let ScopedReport {
+        lake: snapshot,
+        scope,
+        hosts_json,
+        range,
+        archived,
+        accepted,
+        watermark,
+        retention,
+        rolled_up,
+    } = report;
+    let (range, watermark, rolled_up) = (*range, *watermark, *rolled_up);
     // Summary fragments cover complete committed batches and whole UTC days.
     let first_summary = if archived <= accepted {
         snapshot.query_row(
@@ -590,35 +645,6 @@ pub fn query(
     let complete_from = ((range.from.0 + UTC_DAY_SECONDS - 1) / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
         .max(retention.before);
     let complete_before = range.to.0 / UTC_DAY_SECONDS * UTC_DAY_SECONDS;
-    let rolled_up = scope.includes_rollups(&snapshot, range, retention)?;
-    {
-        let mut statement = local_snapshot.prepare(
-            "SELECT seq,host,path,name,details FROM pending
-             WHERE site = ?1 AND host IN (SELECT value FROM json_each(?2))
-               AND received_second >= ?3 AND received_second < ?4 AND seq > ?5 AND seq <= ?6",
-        )?;
-        let mut rows = statement.query(rusqlite::params![
-            scope.site.as_str(),
-            hosts_json,
-            range.from.0,
-            range.to.0,
-            watermark.0,
-            accepted.0
-        ])?;
-        let mut appender = snapshot.appender_to_catalog_and_db("report_tail", "temp", "main")?;
-        while let Some(row) = rows.next()? {
-            let host: String = row.get(1)?;
-            appender.append_row(duckdb::params![
-                row.get::<_, i64>(0)?,
-                host,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-            ])?;
-        }
-        appender.flush()?;
-    }
-    local_snapshot.commit()?;
     let sql_timer = crate::metrics::report_sql_timer("breakdowns");
 
     let (section, measure) = selection;
@@ -626,9 +652,9 @@ pub fn query(
         && matches!(section, Section::All | Section::Single(Dimension::Pages));
     let daily_scope = if wide_pages && !rolled_up && archived <= accepted {
         load_daily_report_scope(
-            &snapshot,
+            snapshot,
             scope.site.as_str(),
-            &hosts_json,
+            hosts_json,
             range,
             watermark.0,
             first_summary,
@@ -706,9 +732,9 @@ pub fn query(
         let use_shortlist = match (&daily_scope, first_prefix) {
             (Some(daily), Some(first)) if all_pages_covered && first <= daily.first => {
                 stage_page_shortlist(
-                    &snapshot,
+                    snapshot,
                     scope.site.as_str(),
-                    &hosts_json,
+                    hosts_json,
                     watermark.0,
                     (complete_from, complete_before),
                     daily.first,
@@ -930,16 +956,8 @@ pub fn query(
     let funnels = if rolled_up {
         Some(Vec::new())
     } else {
-        crate::funnels::count(
-            &snapshot,
-            &scope,
-            range,
-            watermark,
-            definitions,
-            report_paths,
-        )?
+        crate::funnels::count(snapshot, scope, range, watermark, definitions, report_paths)?
     };
-    snapshot.commit()?;
     drop(sql_timer);
     Ok(Report {
         visitor_count_accuracy,

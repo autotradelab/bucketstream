@@ -10,10 +10,13 @@ import { Tab, TabList } from "@astryxdesign/core/TabList"
 import { Text } from "@astryxdesign/core/Text"
 import { lazy, Suspense, useState } from "react"
 import type { BreakdownRow } from "../lib/api"
-import { errorMessage } from "../lib/api"
 import { chartColors } from "../lib/chart-colors"
-import { type BreakdownScope, useScopedBreakdown } from "../lib/report-queries"
-import { type BreakdownDimension, dimensions, type Measure } from "../lib/reporting"
+import {
+  type BreakdownDimension,
+  type Breakdowns,
+  dimensions,
+  type Measure,
+} from "../lib/reporting"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 import { BrandAvatar } from "./BrandAvatar"
 import { RankedBarChart } from "./RankedBarChart"
@@ -46,14 +49,6 @@ const compactPanels: readonly PanelSpec[] = [
   { title: "Technology", tabs: ["browsers", "devices", "operating_systems"] },
   { title: "Geography", tabs: ["countries", "regions", "cities", "map"] },
 ]
-const visibleDimensions: readonly BreakdownDimension[] = [
-  "channels",
-  "countries",
-  "browsers",
-  "campaigns",
-  "events",
-]
-
 function tabLabel(view: View) {
   if (view === "map") return "Map"
   if (view === "pages") return "Top pages"
@@ -62,24 +57,21 @@ function tabLabel(view: View) {
 }
 
 export type BreakdownPanelsProps = {
-  scope: BreakdownScope
   measure: Measure
   onMeasure: (measure: Measure) => void
-  pages: ReturnType<typeof useScopedBreakdown>
-  visible: ReturnType<typeof useScopedBreakdown>
+  report?: Breakdowns
+  loading: boolean
 }
 
 export function BreakdownPanels({
-  scope,
   measure,
   onMeasure,
-  pages,
-  visible,
+  report,
+  loading,
   compact = false,
 }: BreakdownPanelsProps & { compact?: boolean }) {
-  const accuracy = (pages.data ?? visible.data)?.data.visitor_count_accuracy
+  const accuracy = report?.visitor_count_accuracy
   const hasVisitors = accuracy !== "unavailable"
-  const error = pages.error ?? visible.error
   return (
     <VStack as="section" gap={compact ? 2 : 4} id="breakdowns" aria-labelledby="breakdowns-title">
       <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
@@ -112,13 +104,6 @@ export function BreakdownPanels({
           Visitor counts are estimated for this date range. Pageviews are counted exactly.
         </Text>
       ) : null}
-      {error ? (
-        <AnalyticsPanel variant="red" padding={3}>
-          <Text color="inherit" role="alert">
-            {errorMessage(error)}
-          </Text>
-        </AnalyticsPanel>
-      ) : null}
       <Grid
         columns={{ minWidth: compact ? 225 : 260, max: compact ? 4 : 3, repeat: "fit" }}
         gap={compact ? 2 : 4}
@@ -127,9 +112,8 @@ export function BreakdownPanels({
           <BreakdownPanel
             key={panel.title}
             panel={panel}
-            scope={scope}
-            pages={pages}
-            visible={visible}
+            report={report}
+            loading={loading}
             measure={hasVisitors ? measure : "count"}
             compact={compact}
           />
@@ -143,9 +127,8 @@ export function BreakdownPanels({
               <BreakdownPanel
                 key={panel.title}
                 panel={panel}
-                scope={scope}
-                pages={pages}
-                visible={visible}
+                report={report}
+                loading={loading}
                 measure={hasVisitors ? measure : "count"}
                 compact
               />
@@ -159,15 +142,13 @@ export function BreakdownPanels({
 
 function BreakdownPanel({
   panel,
-  scope,
-  pages,
-  visible,
+  report,
+  loading,
   measure,
   compact,
 }: {
-  scope: BreakdownScope
-  pages: BreakdownPanelsProps["pages"]
-  visible: BreakdownPanelsProps["visible"]
+  report?: Breakdowns
+  loading: boolean
   compact: boolean
   panel: PanelSpec
   measure: Measure
@@ -179,17 +160,6 @@ function BreakdownPanel({
     campaignFields[0],
   )
   const dimension = view === "map" ? "countries" : view === "campaigns" ? campaignField : view
-  const base =
-    dimension === "pages" ? pages : visibleDimensions.includes(dimension) ? visible : undefined
-  const detail = useScopedBreakdown(
-    scope,
-    dimension,
-    view === "entry_pages" || view === "exit_pages" ? "count" : measure,
-    !base,
-  )
-  const active = base ?? detail
-  const report = active.data?.data
-  const loading = active.isPending
   const rows = report?.sections[dimension] ?? []
   const sessions = view === "entry_pages" || view === "exit_pages"
   const volume = sessions || view === "events" ? "count" : measure
@@ -241,10 +211,6 @@ function BreakdownPanel({
             size="sm"
           />
         ) : null}
-        {!base && detail.data?.stale ? (
-          <Text role="status">Showing the last report while this tab refreshes.</Text>
-        ) : null}
-        {!base && detail.error ? <Text role="alert">{errorMessage(detail.error)}</Text> : null}
         {view === "map" && ranked.length ? (
           <Suspense fallback={<Spinner label="Loading map" />}>
             <WorldMap rows={ranked} measure={volume} label={label} />

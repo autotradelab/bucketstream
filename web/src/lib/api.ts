@@ -2,12 +2,13 @@ import * as z from "zod/mini"
 import {
   type BreakdownSelection,
   breakdownSchema,
+  dashboardSchema,
   type FunnelStep,
+  overviewSchema,
   type Range,
   realtimeSchema,
   siteSchema,
   sitesSchema,
-  statsSchema,
 } from "./reporting.ts"
 
 export type {
@@ -22,9 +23,6 @@ export type {
 } from "./reporting.ts"
 
 const adminSitesPath = "/api/admin/sites"
-export const statsKey = (site: string | undefined, range: Range, host?: string) =>
-  ["bucketstream", "stats", site, range.from, range.to, range.interval, host] as const
-
 export async function readSites(signal?: AbortSignal) {
   const { data } = await read("/api/v1/sites", sitesSchema, undefined, signal)
   return data
@@ -102,7 +100,12 @@ export async function readRealtime(site: string, host?: string, signal?: AbortSi
   return data
 }
 
-export function readStats(
+export function readOverview(range: Range, signal?: AbortSignal) {
+  const query = new URLSearchParams(range)
+  return queueReport(() => read("/api/v1/overview", overviewSchema, query, signal), signal)
+}
+
+export function readDashboard(
   site: string,
   range: Range,
   host?: string,
@@ -112,7 +115,10 @@ export function readStats(
   const query = new URLSearchParams(range)
   if (host) query.set("host", host)
   if (refresh) query.set("refresh", "true")
-  return queueReport(() => read(sitePath(site, "stats"), statsSchema, query, signal), signal)
+  return queueReport(
+    () => read(sitePath(site, "dashboard"), dashboardSchema, query, signal),
+    signal,
+  )
 }
 
 export async function readBreakdowns(
@@ -164,7 +170,7 @@ async function queueReport<T>(load: () => Promise<T>, signal?: AbortSignal) {
   return report
 }
 
-function sitePath(site: string, route: "stats" | "realtime" | "breakdowns") {
+function sitePath(site: string, route: "realtime" | "breakdowns" | "dashboard") {
   return `/api/v1/sites/${encodeURIComponent(site)}/${route}`
 }
 

@@ -3,28 +3,27 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { HStack, VStack } from "@astryxdesign/core/Layout"
 import { Link } from "@astryxdesign/core/Link"
 import { Text } from "@astryxdesign/core/Text"
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
 import { Link as RouterLink, useLocation } from "react-router"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
-import type { Range, Site } from "../lib/api"
+import type { Range, Site, Stats } from "../lib/api"
 import { errorMessage } from "../lib/api"
 import { chartColors } from "../lib/chart-colors"
 import { combineReports } from "../lib/combine-reports"
 import { dashboardHref } from "../lib/dashboard-search"
 import { formatBucket, formatRange, number } from "../lib/range"
-import { statsQueryOptions } from "../lib/report-queries"
+import { overviewQueryOptions } from "../lib/report-queries"
 import type { ReportMetric } from "../lib/reporting"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 import { BrandAvatar } from "./BrandAvatar"
 import { TrafficReportPanel } from "./TrafficReportPanel"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "./ui/chart"
 
-const SITE_LIMIT = 15
 const WEBSITES_PER_PAGE = 15
 
 export function SiteOverview({
-  sites,
+  sites: discoveredSites,
   range,
   addWebsite,
 }: {
@@ -33,20 +32,38 @@ export function SiteOverview({
   addWebsite: ReactNode
 }) {
   const [page, setPage] = useState(0)
+  const result = useQuery(overviewQueryOptions(discoveredSites, range))
+  const sites = result.data?.data.sites ?? discoveredSites
+  const reports = result.data?.data.reports
+  const bySite = new Map(reports?.map((report) => [report.site, report]))
+  const loading = result.isFetching && !reports
   const pageCount = Math.max(1, Math.ceil(sites.length / WEBSITES_PER_PAGE))
   const currentPage = Math.min(page, pageCount - 1)
   const offset = currentPage * WEBSITES_PER_PAGE
   const pageSites = sites.slice(offset, offset + WEBSITES_PER_PAGE)
   return (
     <VStack gap={4}>
-      <CombinedTraffic sites={sites} range={range} websiteCount={sites.length} />
+      <CombinedTraffic
+        report={reports && combineReports(reports)}
+        websiteCount={sites.length}
+        range={range}
+        loading={loading}
+        error={result.error}
+        onRetry={() => void result.refetch()}
+      />
 
       <VStack gap={3} className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <Heading level={2} className="col-span-full">
           Websites
         </Heading>
         {pageSites.map((website) => (
-          <WebsiteCard key={website.id} website={website} range={range} />
+          <WebsiteCard
+            key={website.id}
+            website={website}
+            report={bySite.get(website.id)}
+            range={range}
+            loading={loading}
+          />
         ))}
         {addWebsite}
         {pageCount > 1 ? (
@@ -76,24 +93,21 @@ export function SiteOverview({
 }
 
 function CombinedTraffic({
-  sites,
+  report,
   range,
   websiteCount,
+  loading,
+  error,
+  onRetry,
 }: {
-  sites: Site[]
+  report?: Stats
   range: Range
   websiteCount: number
+  loading: boolean
+  error: Error | null
+  onRetry: () => void
 }) {
   const [metric, setMetric] = useState<ReportMetric>("pageviews")
-  const visibleSites = sites.slice(0, SITE_LIMIT)
-  const results = useQueries({
-    queries: visibleSites.map((site) => statsQueryOptions(site.id, range)),
-  })
-  const reports = results.flatMap((result) => (result.data ? [result.data.data] : []))
-  const error = results.find((result) => result.error)?.error
-  const loading = results.some((result) => result.isPending)
-  const combined = loading ? undefined : combineReports(reports)
-  const failedReports = results.filter((result) => result.isError)
 
   return (
     <VStack gap={3}>
@@ -102,32 +116,22 @@ function CombinedTraffic({
           Combined traffic
         </Heading>
         <Text type="supporting" color="secondary">
-          {sites.length > SITE_LIMIT
-            ? `Combined totals: first ${SITE_LIMIT} of ${sites.length} websites`
-            : `${websiteCount} ${websiteCount === 1 ? "website" : "websites"}`}
+          {websiteCount} {websiteCount === 1 ? "website" : "websites"}
         </Text>
       </HStack>
-      {failedReports.length ? (
+      {error ? (
         <AnalyticsPanel variant="red" padding={3}>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Text color="inherit" role="alert">
-              {error && combined && reports.length < visibleSites.length
-                ? `Totals include ${reports.length} of ${visibleSites.length} websites. ${errorMessage(error)}`
-                : errorMessage(failedReports[0].error)}
+              {errorMessage(error)}
             </Text>
-            <Button
-              label="Retry reports"
-              size="sm"
-              onClick={() => {
-                for (const result of failedReports) void result.refetch({ cancelRefetch: false })
-              }}
-            />
+            <Button label="Retry reports" size="sm" onClick={onRetry} />
           </HStack>
         </AnalyticsPanel>
       ) : null}
       <TrafficReportPanel
         loading={loading}
-        report={combined}
+        report={report}
         metric={metric}
         onMetric={setMetric}
         rangeLabel={formatRange(range)}
@@ -143,11 +147,20 @@ function CombinedTraffic({
   )
 }
 
-function WebsiteCard({ website, range }: { website: Site; range: Range }) {
+function WebsiteCard({
+  website,
+  range,
+  report,
+  loading,
+}: {
+  website: Site
+  range: Range
+  report?: Stats
+  loading: boolean
+}) {
   const { search } = useLocation()
   const host = website.host
-  const result = useQuery(statsQueryOptions(website.id, range))
-  const data = result.data?.data.series ?? []
+  const data = report?.series ?? []
   const config = { pageviews: { label: "Pageviews", color: chartColors.pageviews } }
   return (
     <AnalyticsPanel className="relative min-w-0 border border-border bg-background [&_h3]:text-lg [&_.recharts-cartesian-axis]:hidden">
@@ -162,9 +175,9 @@ function WebsiteCard({ website, range }: { website: Site; range: Range }) {
             </Heading>
           </HStack>
           <Text type="supporting">
-            {result.data
-              ? `${number.format(result.data.data.pageviews)} pageviews`
-              : result.isPending
+            {report
+              ? `${number.format(report.pageviews)} pageviews`
+              : loading
                 ? "Loading traffic…"
                 : "Traffic unavailable"}
           </Text>
@@ -205,12 +218,6 @@ function WebsiteCard({ website, range }: { website: Site; range: Range }) {
             </LineChart>
           </ChartContainer>
         ) : null}
-        {result.isError && (
-          <>
-            <Text role="alert">{errorMessage(result.error)}</Text>
-            <Button label="Retry" onClick={() => void result.refetch()} />
-          </>
-        )}
       </VStack>
     </AnalyticsPanel>
   )

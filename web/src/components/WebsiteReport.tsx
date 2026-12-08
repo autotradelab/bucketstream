@@ -123,7 +123,9 @@ export function WebsiteReport({
           </VStack>
         )}
       </VStack>
-      <BreakdownPanels {...breakdownPanels} compact={compact} />
+      {(breakdownPanels.report || breakdownPanels.loading) && (
+        <BreakdownPanels {...breakdownPanels} compact={compact} />
+      )}
     </VStack>
   )
 }

@@ -17,7 +17,9 @@ use actix_web::{
 use collector::{admit_ingest, browser_origin, ingest, ingest_preflight, tracker};
 pub(crate) use ingest_rate_limit::IngestRateLimit;
 use ip_network::IpNetwork;
-use reports::{historical_breakdowns, historical_stats, realtime};
+use reports::{
+    historical_breakdowns, historical_dashboard, historical_overview, historical_stats, realtime,
+};
 use serde::Serialize;
 use sites::{create_site, list_sites, readiness};
 use std::{fs, path::PathBuf, sync::Arc};
@@ -122,7 +124,12 @@ pub(crate) fn configure_dashboard(
                 }),
             )
             .route("/sites", web::get().to(list_sites))
+            .route("/overview", web::get().to(historical_overview))
             .route("/sites/{site}/realtime", web::get().to(realtime))
+            .route(
+                "/sites/{site}/dashboard",
+                web::get().to(historical_dashboard),
+            )
             .route("/sites/{site}/stats", web::get().to(historical_stats))
             .route(
                 "/sites/{site}/breakdowns",

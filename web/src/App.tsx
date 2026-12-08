@@ -10,7 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector"
 import { StatusDot } from "@astryxdesign/core/StatusDot"
 import { Text } from "@astryxdesign/core/Text"
 import { Tooltip } from "@astryxdesign/core/Tooltip"
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
 import { LoaderCircle } from "lucide-react"
 import { useQueryStates } from "nuqs"
 import { useEffect, useMemo, useState } from "react"
@@ -32,19 +32,12 @@ import {
   readBreakdowns,
   readRealtime,
   readSites,
-  readStats,
   type Site,
-  statsKey,
 } from "./lib/api"
 import { useBranding } from "./lib/branding"
 import { type DashboardView, dashboardHref, dashboardSearch } from "./lib/dashboard-search"
 import { formatRange, makeRange, number, type Preset, presets } from "./lib/range"
-import {
-  reportCacheOptions,
-  scopeKey,
-  statsQueryOptions,
-  useScopedBreakdown,
-} from "./lib/report-queries"
+import { dashboardKey, dashboardQueryOptions, reportCacheOptions } from "./lib/report-queries"
 import type { Measure, ReportMetric } from "./lib/reporting"
 
 const viewPreferenceKey = "bucketstream.dashboardView"
@@ -86,10 +79,10 @@ export default function App() {
   const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   const [metric, setMetric] = useState<ReportMetric>("pageviews")
-  const range = useMemo(
-    () => makeRange(presets.find(({ label }) => label === rangeLabel) ?? initialPreset),
-    [rangeLabel],
-  )
+  const preset = presets.find(({ label }) => label === rangeLabel) ?? initialPreset
+  const initialRange = useMemo(() => makeRange(preset), [preset])
+  const [refreshedRange, setRefreshedRange] = useState<{ initial: Range; current: Range }>()
+  const range = refreshedRange?.initial === initialRange ? refreshedRange.current : initialRange
 
   const discovery = useQuery({
     queryKey: sitesKey,
@@ -123,12 +116,9 @@ export default function App() {
 
   const historical = useQuery({
     enabled: !settings,
-    ...statsQueryOptions(site, range, host),
+    ...dashboardQueryOptions(currentSite, range, host),
   })
   const [measure, setMeasure] = useState<Measure>("count")
-  const scope = { site: currentSite, host, range }
-  const pages = useScopedBreakdown(scope, "pages", measure, !settings)
-  const visible = useScopedBreakdown(scope, "visible", measure, !settings)
   const breakdownKey = [
     "bucketstream",
     "breakdowns",
@@ -147,27 +137,6 @@ export default function App() {
     ...reportCacheOptions,
     retry: 1,
   })
-  const refresh = useMutation({
-    gcTime: 0,
-    mutationFn: async (input: { site: string; range: Range; host?: string }) => {
-      const key = statsKey(input.site, input.range, input.host)
-      await client.cancelQueries({ queryKey: key, exact: true })
-      return readStats(input.site, input.range, input.host, true)
-    },
-    onSuccess: (report, input) => {
-      const key = statsKey(input.site, input.range, input.host)
-      if (client.getQueryState(key)) client.setQueryData(key, report)
-    },
-  })
-  const resetRefresh = refresh.reset
-
-  const refreshInput = refresh.variables
-  const refreshIsCurrent =
-    refreshInput?.site === site && refreshInput?.host === host && refreshInput?.range === range
-  useEffect(() => {
-    if (refreshInput && !refreshIsCurrent) resetRefresh()
-  }, [refreshInput, refreshIsCurrent, resetRefresh])
-
   function selectSite(id: string) {
     const nextSite = id === ALL_SITES ? null : id
     if (selectedSite === nextSite && !selectedHost) return
@@ -192,20 +161,25 @@ export default function App() {
   }
 
   function refreshReport() {
-    if (!site) return
-    refresh.mutate({ site, range, host })
+    if (!currentSite) return
+    const nextRange = makeRange(preset)
+    if (nextRange.from !== range.from || nextRange.to !== range.to) {
+      setRefreshedRange({ initial: initialRange, current: nextRange })
+    } else {
+      void client.invalidateQueries({
+        queryKey: dashboardKey(currentSite, range, host),
+        exact: true,
+      })
+    }
     void client.refetchQueries({ queryKey: realtimeKey(site, host), exact: true })
-    void client.invalidateQueries({ queryKey: scopeKey(scope), type: "active" })
   }
 
-  const report = historical.data?.data
-  const refreshing = refreshIsCurrent && refresh.isPending
-  const backgroundRefresh = [historical, pages, visible].some(
-    (query) => query.data?.stale && !query.isError,
-  )
-  const busy = discovery.isFetching || historical.isFetching || refreshing
-  const chartError =
-    discovery.error ?? (refreshIsCurrent ? refresh.error : null) ?? historical.error
+  const report = historical.data?.data.stats
+  const breakdowns = historical.data?.data.breakdowns
+  const refreshing =
+    !!historical.data && (historical.isFetching || (historical.data.stale && !historical.isError))
+  const busy = discovery.isFetching || historical.isFetching
+  const chartError = discovery.error ?? historical.error
 
   const websitePicker = sites.length ? (
     <Selector
@@ -273,14 +247,14 @@ export default function App() {
     currentSite?.funnels?.length || currentSite?.goals?.length ? (
       <>
         {currentSite?.funnels?.length ? (
-          <FunnelReport report={visible.data?.data} error={visible.error} />
+          <FunnelReport report={breakdowns} error={historical.error} />
         ) : null}
         {currentSite?.goals?.length ? (
           <GoalCounts
             goals={currentSite.goals}
-            events={visible.data?.data.sections.events}
-            loaded={visible.isSuccess}
-            error={visible.error}
+            events={breakdowns?.sections.events}
+            loaded={historical.isSuccess}
+            error={historical.error}
           />
         ) : null}
       </>
@@ -356,7 +330,7 @@ export default function App() {
                               role="status"
                               className="inline-flex size-4 items-center justify-center"
                             >
-                              {(backgroundRefresh || refreshing) && (
+                              {refreshing && (
                                 <>
                                   <LoaderCircle
                                     aria-hidden
@@ -370,9 +344,7 @@ export default function App() {
                             <Button
                               label="Refresh"
                               tooltip={
-                                backgroundRefresh || refreshing
-                                  ? "Refreshing traffic data"
-                                  : "Refresh traffic reports"
+                                refreshing ? "Refreshing traffic data" : "Refresh traffic reports"
                               }
                               variant="ghost"
                               size="sm"
@@ -410,7 +382,12 @@ export default function App() {
                     <WebsiteReport
                       compact={compact}
                       report={report}
-                      breakdownPanels={{ scope, measure, onMeasure: setMeasure, pages, visible }}
+                      breakdownPanels={{
+                        report: breakdowns,
+                        measure,
+                        onMeasure: setMeasure,
+                        loading: historical.isPending,
+                      }}
                       loading={busy}
                       chartError={chartError}
                       metric={metric}

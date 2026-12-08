@@ -256,6 +256,115 @@ impl CacheStatus {
     }
 }
 
+#[derive(Serialize)]
+pub struct Dashboard {
+    pub stats: Stats,
+    pub breakdowns: crate::breakdowns::Report,
+}
+
+pub(crate) struct ReportSnapshot<'a> {
+    pub lake: duckdb::Transaction<'a>,
+    accepted: Sequence,
+    archived: Sequence,
+    retention: archive::Retention,
+}
+
+pub(crate) struct ScopedReport<'a> {
+    pub lake: &'a duckdb::Connection,
+    pub scope: StatsScope,
+    pub range: Range,
+    pub hosts_json: String,
+    pub accepted: Sequence,
+    pub archived: Sequence,
+    pub watermark: Sequence,
+    pub retention: archive::Retention,
+    pub rolled_up: bool,
+}
+
+impl<'a> ReportSnapshot<'a> {
+    pub(crate) fn pin<'b>(
+        archive: &Archive,
+        lake: &'a mut duckdb::Connection,
+        local: &'b mut rusqlite::Connection,
+    ) -> Result<(Self, rusqlite::Transaction<'b>)> {
+        // Pin SQLite first and cap archive reads at the accepted sequence.
+        let retention_guard = archive.pin_retention()?;
+        let pending = local.transaction()?;
+        let accepted = spool::accepted_sequence(&pending)?;
+        let lake = lake.transaction()?;
+        let archived = archive::watermark(&lake)?;
+        let retention = archive::retention(&lake)?;
+        drop(retention_guard);
+        Ok((
+            Self {
+                lake,
+                accepted,
+                archived,
+                retention,
+            },
+            pending,
+        ))
+    }
+
+    pub(crate) fn for_site(&self, scope: StatsScope, range: Range) -> Result<ScopedReport<'_>> {
+        let rolled_up = scope.includes_rollups(&self.lake, range, self.retention)?;
+        let hosts_json = serde_json::to_string(&scope.hosts)?;
+        Ok(ScopedReport {
+            lake: &self.lake,
+            scope,
+            range,
+            hosts_json,
+            accepted: self.accepted,
+            archived: self.archived,
+            watermark: self.archived.min(self.accepted),
+            retention: self.retention,
+            rolled_up,
+        })
+    }
+}
+
+fn prepare_stats(
+    snapshot: &ScopedReport<'_>,
+    pending: &rusqlite::Connection,
+    tail_table: &str,
+) -> Result<(CacheKey, Vec<Aggregate>)> {
+    let ScopedReport {
+        lake,
+        scope,
+        range,
+        hosts_json,
+        accepted,
+        archived,
+        watermark,
+        retention,
+        rolled_up,
+    } = snapshot;
+    // A daily fragment covers a whole archive batch. If SQLite pinned an older
+    // sequence, use raw rows to exclude the part of the batch that lies beyond it.
+    let summary_first_seq = if range.interval == Interval::Day && archived <= accepted {
+        lake.query_row(
+            "SELECT min(first_seq) FROM archive.recent_daily_state",
+            [],
+            |row| row.get::<_, Option<i64>>(0),
+        )?
+    } else {
+        None
+    };
+    let key = CacheKey {
+        site: scope.site.clone(),
+        hosts_json: hosts_json.clone(),
+        range: *range,
+        archived_through: *watermark,
+        retention_revision: retention.revision,
+        summary_after: retention.before,
+        summary_first_seq,
+        rolled_up: *rolled_up,
+    };
+    let tail = query_tail(pending, &key, accepted.0)?;
+    stage_stats_tail(lake, pending, &key, accepted.0, tail_table)?;
+    Ok((key, tail))
+}
+
 impl StatsService {
     pub fn new() -> Self {
         Self {
@@ -308,49 +417,113 @@ impl StatsService {
     ) -> Result<(Stats, CacheStatus)> {
         let mut lake = archive.connection()?;
         let mut local = spool::open(spool_path)?;
+        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
+        let scoped = snapshot.for_site(scope, range)?;
+        let (key, tail) = prepare_stats(&scoped, &pending, "stats_tail")?;
+        pending.commit()?;
+        let result = self.compute(&scoped, key, tail, refresh)?;
+        snapshot.lake.commit()?;
+        Ok(result)
+    }
 
-        // Pin SQLite first. If the archive advances afterwards, it can supply
-        // those rows only up to the sequence visible in the SQLite snapshot.
-        let retention_guard = archive.pin_retention()?;
-        let local_snapshot = local.transaction()?;
-        let accepted_through = spool::accepted_sequence(&local_snapshot)?.0;
-        let lake_snapshot = lake.transaction()?;
-        let watermark = archive::watermark(&lake_snapshot)?;
-        let retention = archive::retention(&lake_snapshot)?;
-        drop(retention_guard);
-        let rolled_up = scope.includes_rollups(&lake_snapshot, range, retention)?;
-        // A daily fragment covers a whole archive batch. If SQLite pinned an older
-        // sequence, use raw rows rather than including a partially visible fragment.
-        let summary_first_seq =
-            if range.interval == Interval::Day && watermark.0 <= accepted_through {
-                lake_snapshot.query_row(
-                    "SELECT min(first_seq) FROM archive.recent_daily_state",
-                    [],
-                    |row| row.get::<_, Option<i64>>(0),
-                )?
-            } else {
-                None
+    pub fn dashboard(
+        &self,
+        spool_path: &Path,
+        archive: &Archive,
+        scope: StatsScope,
+        range: Range,
+        refresh: bool,
+        config: &crate::model::Site,
+    ) -> Result<(Dashboard, CacheStatus)> {
+        let mut lake = archive.connection()?;
+        let mut local = spool::open(spool_path)?;
+        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
+        let scoped = snapshot.for_site(scope, range)?;
+        let (key, tail) = prepare_stats(&scoped, &pending, "stats_tail")?;
+        crate::breakdowns::stage_tail(&scoped, &pending)?;
+        pending.commit()?;
+        let (stats, status) = crate::metrics::operation("report_stats", || {
+            self.compute(&scoped, key, tail, refresh)
+        })?;
+        let breakdowns = crate::metrics::operation("report_breakdowns", || {
+            crate::breakdowns::compute(
+                &scoped,
+                &config.goals,
+                &config.funnels,
+                (
+                    crate::breakdowns::Section::All,
+                    crate::breakdowns::Measure::Visitors,
+                ),
+            )
+        })?;
+        snapshot.lake.commit()?;
+        Ok((Dashboard { stats, breakdowns }, status))
+    }
+
+    pub fn overview(
+        &self,
+        spool_path: &Path,
+        archive: &Archive,
+        sites: &[crate::model::Site],
+        range: Range,
+    ) -> Result<Vec<Stats>> {
+        let mut lake = archive.connection()?;
+        let mut local = spool::open(spool_path)?;
+        let (snapshot, pending) = ReportSnapshot::pin(archive, &mut lake, &mut local)?;
+        let mut prepared = Vec::with_capacity(sites.len());
+        // Stage every site's pending rows before letting go of the SQLite snapshot.
+        // Keep the archive transaction open while computing the full response.
+        for (index, site) in sites.iter().enumerate() {
+            let scope = StatsScope {
+                site: site.id.clone(),
+                hosts: site.report_hosts(),
             };
-        let key = CacheKey {
-            site: scope.site.clone(),
-            hosts_json: serde_json::to_string(&scope.hosts)?,
+            let scoped = snapshot.for_site(scope, range)?;
+            let table = format!("overview_tail_{index}");
+            let (key, tail) = prepare_stats(&scoped, &pending, &table)?;
+            prepared.push((scoped, table, key, tail));
+        }
+        pending.commit()?;
+
+        let mut reports = Vec::with_capacity(prepared.len());
+        for (scoped, table, key, tail) in prepared {
+            snapshot.lake.execute_batch(&format!(
+                "CREATE TEMP VIEW stats_tail AS SELECT * FROM {table}"
+            ))?;
+            let (report, _) = self.compute(&scoped, key, tail, false)?;
+            snapshot
+                .lake
+                .execute_batch(&format!("DROP VIEW stats_tail; DROP TABLE {table}"))?;
+            reports.push(report);
+        }
+        snapshot.lake.commit()?;
+        Ok(reports)
+    }
+
+    fn compute(
+        &self,
+        snapshot: &ScopedReport<'_>,
+        key: CacheKey,
+        tail: Vec<Aggregate>,
+        refresh: bool,
+    ) -> Result<(Stats, CacheStatus)> {
+        let ScopedReport {
+            lake: lake_snapshot,
+            scope,
             range,
-            archived_through: watermark.min(Sequence(accepted_through)),
-            retention_revision: retention.revision,
-            summary_after: retention.before,
-            summary_first_seq,
+            archived: watermark,
+            accepted,
             rolled_up,
-        };
-        let tail = query_tail(&local_snapshot, &key, accepted_through)?;
-        stage_stats_tail(&lake_snapshot, &local_snapshot, &key, accepted_through)?;
-        local_snapshot.commit()?;
+            ..
+        } = snapshot;
+        let (range, rolled_up) = (*range, *rolled_up);
         let sql_timer = crate::metrics::report_sql_timer("stats");
 
         let cached = if refresh { None } else { self.cached(&key) };
         let (archived, status) = if let Some(rows) = cached {
             (rows, CacheStatus::Hit)
         } else {
-            let rows = query_archive(&lake_snapshot, &key)?;
+            let rows = query_archive(lake_snapshot, &key)?;
             let status = if refresh {
                 CacheStatus::Refresh
             } else {
@@ -368,7 +541,7 @@ impl StatsService {
                 }])
                 .inc();
         }
-        let (session_first_seq, visitor_first_seq) = if watermark.0 <= accepted_through {
+        let (session_first_seq, visitor_first_seq) = if watermark <= accepted {
             lake_snapshot.query_row(
                 "SELECT (SELECT min(first_seq) FROM archive.recent_session_state),
                         (SELECT min(first_seq) FROM archive.recent_visitor_state
@@ -379,11 +552,10 @@ impl StatsService {
         } else {
             (None, None)
         };
-        prepare_visits(&lake_snapshot, &key, session_first_seq, visitor_first_seq)?;
+        prepare_visits(lake_snapshot, &key, session_first_seq, visitor_first_seq)?;
         let rows = archived.counts.iter().chain(&tail);
         let (mut metrics, daily) =
-            visit_metrics(&lake_snapshot, range.interval, rolled_up, rows.clone())?;
-        lake_snapshot.commit()?;
+            visit_metrics(lake_snapshot, range.interval, rolled_up, rows.clone())?;
         drop(sql_timer);
         if !matches!(status, CacheStatus::Hit) {
             self.store(key, Arc::clone(&archived));
@@ -398,8 +570,8 @@ impl StatsService {
         }
         Ok((
             summarize(
-                scope.site,
-                scope.hosts,
+                scope.site.clone(),
+                scope.hosts.clone(),
                 range,
                 rolled_up,
                 rows,
@@ -671,11 +843,12 @@ fn stage_stats_tail(
     local: &rusqlite::Connection,
     key: &CacheKey,
     accepted: i64,
+    table: &str,
 ) -> Result<()> {
-    lake.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE stats_tail
-         (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR)",
-    )?;
+    lake.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE {table}
+         (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR)"
+    ))?;
     if accepted <= key.archived_through.0 {
         return Ok(());
     }
@@ -692,7 +865,7 @@ fn stage_stats_tail(
         key.archived_through.0,
         accepted,
     ])?;
-    let mut tail = lake.appender_to_catalog_and_db("stats_tail", "temp", "main")?;
+    let mut tail = lake.appender_to_catalog_and_db(table, "temp", "main")?;
     while let Some(row) = rows.next()? {
         tail.append_row(duckdb::params![
             row.get::<_, String>(0)?,
@@ -972,7 +1145,7 @@ mod tests {
         ];
         let archived = query_archive(&lake, &key)?;
         let tail = query_tail(&local, &key, 4)?;
-        stage_stats_tail(&lake, &local, &key, 4)?;
+        stage_stats_tail(&lake, &local, &key, 4, "stats_tail")?;
         prepare_visits(&lake, &key, None, None)?;
         let (_, daily) = visit_metrics(
             &lake,
@@ -1003,7 +1176,7 @@ mod tests {
 
         local.execute("UPDATE pending SET received_second = 5 WHERE seq = 3", [])?;
         let tail = query_tail(&local, &key, 4)?;
-        stage_stats_tail(&lake, &local, &key, 4)?;
+        stage_stats_tail(&lake, &local, &key, 4, "stats_tail")?;
         prepare_visits(&lake, &key, None, None)?;
         let (_, daily) = visit_metrics(
             &lake,

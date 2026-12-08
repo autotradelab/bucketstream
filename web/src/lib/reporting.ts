@@ -86,6 +86,9 @@ export const breakdownSchema = z.object({
   ),
 })
 
+export const overviewSchema = z.object({ sites: sitesSchema, reports: z.array(statsSchema) })
+export const dashboardSchema = z.object({ stats: statsSchema, breakdowns: breakdownSchema })
+
 export type Stats = z.infer<typeof statsSchema>
 export type Site = z.infer<typeof siteSchema>
 export type HostCounts = z.infer<typeof hostCounts>

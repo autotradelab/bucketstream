@@ -23,6 +23,8 @@ const MAX_SUBSCRIBERS: usize = 128;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Stats,
+    Dashboard,
+    Overview,
     Breakdowns {
         funnels: bool,
         section: crate::breakdowns::Section,
@@ -33,7 +35,7 @@ pub(super) enum Kind {
 #[derive(Clone)]
 pub(super) struct Key {
     pub manifest: Weak<Sites>,
-    pub site: SiteId,
+    pub site: Option<SiteId>,
     pub host: Option<Hostname>,
     pub range: Range,
     pub kind: Kind,
@@ -233,7 +235,7 @@ mod tests {
             .unwrap();
         Key {
             manifest: Weak::new(),
-            site: SiteId::try_from("analytics".to_owned()).unwrap(),
+            site: Some(SiteId::try_from("analytics".to_owned()).unwrap()),
             range,
             host: None,
             kind: Kind::Stats,
@@ -385,7 +387,7 @@ mod tests {
         cache.serve(key(), true, |_| compute()).await.unwrap();
         for n in 0..MAX_ENTRIES {
             let mut other = key();
-            other.site = SiteId::try_from(format!("site-{n}")).unwrap();
+            other.site = Some(SiteId::try_from(format!("site-{n}")).unwrap());
             cache.serve(other, false, |_| compute()).await.unwrap();
         }
         let response = cache
