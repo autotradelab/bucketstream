@@ -33,6 +33,7 @@ services:
       BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
       # Allow dashboard users to add sites and edit goals and funnels.
       BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      BUCKETSTREAM_FAVICON_URL: ${BUCKETSTREAM_FAVICON_URL:-}
       # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
       BUCKETSTREAM_TRUSTED_PROXIES:
       BUCKETSTREAM_CLIENT_IP_HEADER: ${BUCKETSTREAM_CLIENT_IP_HEADER:-x-real-ip}

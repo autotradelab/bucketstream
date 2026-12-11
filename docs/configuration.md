@@ -14,6 +14,7 @@ Values below are the Rust binary's defaults. Compose and Helm provide their own 
 | `BUCKETSTREAM_METRICS_ENABLED` | `false` | Enable operational Prometheus metrics and the separate internal listener. |
 | `BUCKETSTREAM_METRICS_BIND` | `127.0.0.1:9090` | Metrics listen address; only used when enabled. Serves `GET /metrics`. |
 | `BUCKETSTREAM_PUBLIC_COLLECTOR_URL` | Unset | Public HTTP(S) origin, such as `https://collect.example.com`, to prefill the installation settings. Use `collector.publicUrl` in Helm. |
+| `BUCKETSTREAM_FAVICON_URL` | DuckDuckGo | HTTPS favicon service URL with one `{{domain}}` placeholder in the path or query. Use `off` to disable remote favicon requests. In Helm, set `dashboard.faviconUrl`. |
 | `BUCKETSTREAM_DASHBOARD_DIR` | `web/dist` if built | Static dashboard directory. An explicit path must contain `index.html`. The dashboard API works without a bundle. |
 | `BUCKETSTREAM_DATA_DIR` | `data` | Directory for the SQLite spool, DuckLake catalog, DuckDB extensions, process lock, and daily visitor key. |
 | `BUCKETSTREAM_DEVICE_RULES_DIR` | `vendor/device-detector/regexes` | Local Matomo detection rules; the container sets this to `/opt/bucketstream/device-detector/regexes`. |

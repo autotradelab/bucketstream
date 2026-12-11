@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::config::{
     INGEST_QUEUE_CAPACITY, MAX_PENDING_EVENTS, REALTIME_WINDOW_SECONDS, SESSION_IDLE_SECONDS,
-    SPOOL_BATCH_DELAY, SPOOL_COMMIT_BATCH_SIZE, SQLITE_BUSY_TIMEOUT,
+    SPOOL_BATCH_DELAY, SPOOL_COMMIT_BATCH_SIZE, SQLITE_BUSY_TIMEOUT, UTC_DAY_SECONDS,
 };
 use crate::model::{Event, EventId, EventName, Hostname, Sequence, SiteId, UnixSecond};
 use crate::telemetry::{Acquisition, Details, SessionId};
@@ -146,7 +146,9 @@ pub fn start(
         DROP TABLE IF EXISTS accepted_ids;",
     )?;
     if needs_retry_seed {
-        seed_retry_index(&tx, archive, archived, UnixSecond::now().0)?;
+        let now = UnixSecond::now().0;
+        seed_retry_index(&tx, archive, archived, now)?;
+        seed_live_counts(&tx, archive, archived, now)?;
     }
     tx.execute("INSERT INTO sqlite_sequence(name,seq) SELECT 'pending', ?1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='pending')", [archived.0])?;
     tx.execute(
@@ -268,6 +270,49 @@ fn seed_retry_index(
     Ok(())
 }
 
+fn seed_live_counts(
+    local: &Transaction<'_>,
+    archive: &duckdb::Connection,
+    archived: Sequence,
+    now: i64,
+) -> Result<()> {
+    let cutoff = now - REALTIME_WINDOW_SECONDS;
+    local.execute("DELETE FROM live_counts", [])?;
+    let mut history = archive.prepare(
+        "SELECT site, host, received_second, count(*), count_if(name = $4)
+         FROM archive.events WHERE received_second > $1 AND received_second <= $2 AND seq <= $3
+         GROUP BY site, host, received_second",
+    )?;
+    {
+        let mut rows = history.query(duckdb::params![
+            cutoff,
+            now,
+            archived.0,
+            EventName::PAGEVIEW
+        ])?;
+        let mut insert = local.prepare("INSERT INTO live_counts VALUES (?1,?2,?3,?4,?5)")?;
+        while let Some(row) = rows.next()? {
+            insert.execute(params![
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?
+            ])?;
+        }
+    }
+    local.execute(
+        "INSERT INTO live_counts
+         SELECT site, host, received_second, count(*), sum(name = ?4)
+         FROM pending WHERE received_second > ?1 AND received_second <= ?2 AND seq > ?3
+         GROUP BY site, host, received_second
+         ON CONFLICT(site,host,received_second) DO UPDATE SET
+            events = events + excluded.events, pageviews = pageviews + excluded.pageviews",
+        params![cutoff, now, archived.0, EventName::PAGEVIEW],
+    )?;
+    Ok(())
+}
+
 fn prune_retry_index(db: &Connection, now: i64) -> rusqlite::Result<()> {
     // Keep retries for pending events until their durable archive copy exists.
     db.execute(
@@ -333,12 +378,7 @@ fn store(
     }
 
     let telemetry = &mut request.telemetry;
-    if let Some(visitor) = request.daily_visitor {
-        telemetry.visitor_id.get_or_insert(visitor);
-        if telemetry.session_id.is_none() {
-            assign_session(tx, visitor, event.received, telemetry)?;
-        }
-    }
+    infer_session(tx, event, telemetry, request.daily_visitor)?;
     let details = encode(telemetry)?;
     tx.execute(
         "INSERT INTO pending (event_id,site,host,name,path,received_second,details) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -368,13 +408,39 @@ fn store(
     Ok(Outcome::Stored)
 }
 
+fn infer_session(
+    tx: &Transaction<'_>,
+    event: &Event,
+    telemetry: &mut Details,
+    daily_visitor: Option<Uuid>,
+) -> rusqlite::Result<()> {
+    let explicit_visitor = telemetry.visitor_id;
+    telemetry.visitor_id = explicit_visitor.or(daily_visitor);
+    if telemetry.session_id.is_some() {
+        return Ok(());
+    }
+    if let Some(visitor) = explicit_visitor {
+        let mut key = Sha256::new();
+        key.update(b"bucketstream explicit visitor session v1\0");
+        key.update(event.site.as_str().as_bytes());
+        key.update([0]);
+        key.update(event.host.as_str().as_bytes());
+        key.update([0]);
+        key.update(event.received.0.div_euclid(UTC_DAY_SECONDS).to_be_bytes());
+        key.update(visitor.as_bytes());
+        assign_session(tx, &key.finalize(), event.received, telemetry)?;
+    } else if let Some(visitor) = daily_visitor {
+        assign_session(tx, visitor.as_bytes(), event.received, telemetry)?;
+    }
+    Ok(())
+}
+
 fn assign_session(
     tx: &Transaction<'_>,
-    visitor: Uuid,
+    visitor: &[u8],
     received: UnixSecond,
     telemetry: &mut Details,
 ) -> rusqlite::Result<()> {
-    let visitor = visitor.as_bytes().as_slice();
     let existing = tx.prepare_cached(
         "SELECT session_id, acquisition FROM active_sessions WHERE visitor_id = ?1 AND last_seen > ?2",
     )?
@@ -458,11 +524,12 @@ pub fn realtime(
     Ok(counts)
 }
 
-pub fn batch(db: &Connection, limit: i64) -> Result<Vec<(Sequence, Event)>> {
+pub fn batch(db: &Connection, limit: i64, through: Sequence) -> Result<Vec<(Sequence, Event)>> {
     let mut query = db.prepare_cached(
-        "SELECT seq,event_id,site,host,name,path,received_second,details FROM pending ORDER BY seq LIMIT ?1",
+        "SELECT seq,event_id,site,host,name,path,received_second,details
+         FROM pending WHERE seq <= ?1 ORDER BY seq LIMIT ?2",
     )?;
-    let mut rows = query.query([limit])?;
+    let mut rows = query.query([through.0, limit])?;
     let mut batch = Vec::new();
     while let Some(row) = rows.next()? {
         batch.push((
@@ -519,6 +586,97 @@ mod tests {
     }
 
     #[test]
+    fn explicit_visitors_on_one_network_keep_separate_sessions() -> Result<()> {
+        let collector =
+            Collector::load(crate::client_ip::ProxyConfig::default(), false, None, None)?;
+        let sites = Sites::from_bootstrap(br#"["example.com"]"#)?;
+        let mut event = Event {
+            id: EventId(Uuid::new_v4()),
+            site: sites.ordered()[0].id.clone(),
+            host: sites.ordered()[0].host.clone(),
+            name: EventName::try_from("pageview".to_owned())?,
+            path: "/pricing".into(),
+            received: UnixSecond(UTC_DAY_SECONDS - 10),
+            details: None,
+        };
+        let request = TestRequest::default().to_http_request();
+        let url = Url::parse("https://example.com/pricing")?;
+        let collect = |visitor, referrer: &str| {
+            collector.collect(
+                serde_json::from_value::<Input>(
+                    json!({"visitor_id": visitor, "referrer": referrer}),
+                )
+                .unwrap(),
+                &url,
+                &request,
+                &sites,
+                &sites.ordered()[0].id,
+            )
+        };
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE active_sessions (
+            visitor_id BLOB PRIMARY KEY, session_id BLOB, last_seen INTEGER, acquisition TEXT);",
+        )?;
+        let tx = db.transaction()?;
+        let alice = Uuid::new_v4();
+        let bob = Uuid::new_v4();
+        let fallback = Uuid::new_v4();
+        let mut landing = collect(alice, "https://www.google.de/");
+        infer_session(&tx, &event, &mut landing, Some(fallback))?;
+        let mut other = collect(bob, "");
+        infer_session(&tx, &event, &mut other, Some(fallback))?;
+        assert_ne!(other.session_id, landing.session_id);
+        assert_eq!(other.visitor_id, Some(bob));
+        assert_eq!(
+            serde_json::to_value(&other.acquisition)?["source"],
+            "Direct"
+        );
+
+        let mut returning = collect(alice, "");
+        infer_session(&tx, &event, &mut returning, None)?;
+        assert_eq!(returning.session_id, landing.session_id);
+
+        event.received = UnixSecond(UTC_DAY_SECONDS);
+        let mut next_day = collect(alice, "");
+        infer_session(&tx, &event, &mut next_day, None)?;
+        assert_ne!(next_day.session_id, landing.session_id);
+        Ok(())
+    }
+
+    #[test]
+    fn live_counts_restore_combines_recent_archive_and_unarchived_tail_once() -> Result<()> {
+        let mut local = Connection::open_in_memory()?;
+        local.execute_batch(
+            "CREATE TABLE live_counts (
+                site TEXT, host TEXT, received_second INTEGER, events INTEGER, pageviews INTEGER,
+                PRIMARY KEY (site, host, received_second));
+             CREATE TABLE pending (seq INTEGER, site TEXT, host TEXT, received_second INTEGER, name TEXT);
+             INSERT INTO pending VALUES
+                (2, 'one', 'one.test', 900, 'pageview'),
+                (3, 'one', 'one.test', 900, 'signup'),
+                (4, 'one', 'one.test', 1001, 'pageview');",
+        )?;
+        let archive = duckdb::Connection::open_in_memory()?;
+        archive.execute_batch(
+            "CREATE SCHEMA archive;
+             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT, name VARCHAR);
+             INSERT INTO archive.events VALUES
+                (1, 'one', 'one.test', 700, 'pageview'),
+                (2, 'one', 'one.test', 900, 'pageview');",
+        )?;
+        let tx = local.transaction()?;
+        seed_live_counts(&tx, &archive, Sequence(2), 1000)?;
+        let counts = tx.query_row(
+            "SELECT sum(events), sum(pageviews) FROM live_counts",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        assert_eq!(counts, (2, 1));
+        Ok(())
+    }
+
+    #[test]
     fn session_keeps_landing_referrer_until_campaign_changes() -> Result<()> {
         let collector =
             Collector::load(crate::client_ip::ProxyConfig::default(), false, None, None)?;
@@ -544,10 +702,10 @@ mod tests {
         let tx = db.transaction()?;
         let visitor = Uuid::new_v4();
         let mut first = collect("https://www.google.de/", "");
-        assign_session(&tx, visitor, UnixSecond(100), &mut first)?;
+        assign_session(&tx, visitor.as_bytes(), UnixSecond(100), &mut first)?;
         let session = first.session_id;
         let mut returned = collect("https://payments.example/", "");
-        assign_session(&tx, visitor, UnixSecond(110), &mut returned)?;
+        assign_session(&tx, visitor.as_bytes(), UnixSecond(110), &mut returned)?;
         assert_eq!(returned.session_id, session);
         let acquisition: Value = serde_json::to_value(&returned.acquisition)?;
         assert_eq!(acquisition["source"], "Google");
@@ -555,7 +713,7 @@ mod tests {
         assert_eq!(acquisition["referrer_host_recorded"], true);
 
         let mut campaign = collect("https://blog.example/", "?utm_source=launch");
-        assign_session(&tx, visitor, UnixSecond(120), &mut campaign)?;
+        assign_session(&tx, visitor.as_bytes(), UnixSecond(120), &mut campaign)?;
         assert_ne!(campaign.session_id, session);
         let acquisition = serde_json::to_value(&campaign.acquisition)?;
         assert_eq!(acquisition["source"], "launch");
@@ -573,7 +731,12 @@ mod tests {
             ],
         )?;
         let mut returned = collect("https://payments.example/", "");
-        assign_session(&tx, legacy_visitor, UnixSecond(110), &mut returned)?;
+        assign_session(
+            &tx,
+            legacy_visitor.as_bytes(),
+            UnixSecond(110),
+            &mut returned,
+        )?;
         let acquisition = serde_json::to_value(&returned.acquisition)?;
         assert_eq!(acquisition["source"], "Google");
         assert!(acquisition["referrer_host"].is_null());

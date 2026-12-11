@@ -108,6 +108,7 @@ pub(crate) fn configure_dashboard(
     routes: &mut web::ServiceConfig,
     site_admin: bool,
     public_collector_url: Option<&str>,
+    favicon_url: Option<&str>,
 ) {
     #[derive(Serialize)]
     struct TrackingSetup {
@@ -115,6 +116,7 @@ pub(crate) fn configure_dashboard(
     }
 
     let collector_url = public_collector_url.map(str::to_owned);
+    let favicon_url = favicon_url.map(str::to_owned);
     routes.service(
         web::scope("/api/v1")
             .wrap(DefaultHeaders::new().add((header::CACHE_CONTROL, "private, no-store")))
@@ -123,6 +125,13 @@ pub(crate) fn configure_dashboard(
                 web::get().to(move || {
                     let collector_url = collector_url.clone();
                     async move { web::Json(TrackingSetup { collector_url }) }
+                }),
+            )
+            .route(
+                "/favicon-config",
+                web::get().to(move || {
+                    let favicon_url = favicon_url.clone();
+                    async move { web::Json(serde_json::json!({ "favicon_url": favicon_url })) }
                 }),
             )
             .route("/sites", web::get().to(list_sites))
@@ -171,7 +180,7 @@ mod tests {
         let app = test::init_service(
             App::new()
                 .app_data(slots.clone())
-                .configure(|routes| configure_dashboard(routes, true, None)),
+                .configure(|routes| configure_dashboard(routes, true, None, None)),
         )
         .await;
         let permit = slots.acquire().await.unwrap();
@@ -223,7 +232,7 @@ mod tests {
     async fn tracking_setup_returns_the_configured_origin_or_null() {
         for origin in [None, Some("https://collect.example.com")] {
             let app = test::init_service(
-                App::new().configure(|routes| configure_dashboard(routes, false, origin)),
+                App::new().configure(|routes| configure_dashboard(routes, false, origin, None)),
             )
             .await;
             let request = test::TestRequest::get()
@@ -235,10 +244,26 @@ mod tests {
     }
 
     #[actix_web::test]
+    async fn favicon_config_distinguishes_enabled_and_disabled_providers() {
+        for favicon_url in [None, Some("https://icons.example.com/{{domain}}")] {
+            let app = test::init_service(
+                App::new()
+                    .configure(|routes| configure_dashboard(routes, false, None, favicon_url)),
+            )
+            .await;
+            let request = test::TestRequest::get()
+                .uri("/api/v1/favicon-config")
+                .to_request();
+            let body: serde_json::Value = test::call_and_read_body_json(&app, request).await;
+            assert_eq!(body, serde_json::json!({"favicon_url": favicon_url}));
+        }
+    }
+
+    #[actix_web::test]
     async fn prometheus_endpoint_is_not_registered_on_public_listeners() {
         let collector = test::init_service(App::new().configure(configure_collector)).await;
         let dashboard = test::init_service(
-            App::new().configure(|routes| configure_dashboard(routes, false, None)),
+            App::new().configure(|routes| configure_dashboard(routes, false, None, None)),
         )
         .await;
         let response = test::call_service(
@@ -298,7 +323,7 @@ mod tests {
     async fn dashboard_reserves_collector_paths_before_static_fallback() {
         let app = test::init_service(
             App::new()
-                .configure(|routes| configure_dashboard(routes, false, None))
+                .configure(|routes| configure_dashboard(routes, false, None, None))
                 .service(actix_files::Files::new("/", "web/public")),
         )
         .await;

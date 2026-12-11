@@ -65,6 +65,7 @@ services:
       BUCKETSTREAM_BIND: 0.0.0.0:8080
       BUCKETSTREAM_DASHBOARD_BIND: 0.0.0.0:8081
       BUCKETSTREAM_PUBLIC_COLLECTOR_URL: ${BUCKETSTREAM_PUBLIC_COLLECTOR_URL:-}
+      BUCKETSTREAM_FAVICON_URL: ${BUCKETSTREAM_FAVICON_URL:-}
       BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
       BUCKETSTREAM_RETENTION_DAYS: ${BUCKETSTREAM_RETENTION_DAYS:-0}
       BUCKETSTREAM_HISTORY_RETENTION_DAYS: ${BUCKETSTREAM_HISTORY_RETENTION_DAYS:-0}
@@ -79,6 +80,7 @@ services:
       - bucketstream-data:/var/lib/bucketstream
     healthcheck:
       test: ["CMD", "/usr/local/bin/bucketstream", "healthcheck"]
+      start_period: 90s
       interval: 2s
       timeout: 3s
       retries: 15

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { chromium } from "playwright-core"
+import { trackingSnippet } from "../../web/src/lib/tracking-snippet.ts"
 
 const dashboard = `http://127.0.0.1:${process.env.BUCKETSTREAM_DASHBOARD_PORT ?? 19385}`
 const collector = `http://127.0.0.1:${process.env.BUCKETSTREAM_COLLECTOR_PORT ?? 19384}`
@@ -32,6 +33,58 @@ async function openPage(t) {
   t.after(() => page.close())
   return page
 }
+
+test("tracker loads and posts without the page URL in Referer while retaining Origin", async t => {
+  const site = "https://site.example.com"
+  for (const origin of [site, "https://collect.example.com"]) {
+    const page = await openPage(t)
+    let scriptHeaders
+    await page.route("**/*", async route => {
+      const request = route.request()
+      if (request.resourceType() === "document") {
+        return route.fulfill({
+          contentType: "text/html",
+          headers: { "Referrer-Policy": "unsafe-url" },
+          body: trackingSnippet(origin, "site.example.com"),
+        })
+      }
+      if (request.resourceType() === "script") {
+        scriptHeaders = await request.allHeaders()
+        return route.fulfill({ path: "web/public/tracker.js", contentType: "text/javascript" })
+      }
+      return route.fulfill({ status: 202, headers: { "Access-Control-Allow-Origin": site } })
+    })
+    const received = page.waitForRequest(`${origin}/api/event`)
+    await page.goto(`${site}/private?token=secret`)
+    const headers = await (await received).allHeaders()
+    assert.equal(headers.origin, site)
+    assert.equal(headers.referer, undefined)
+    assert.equal(scriptHeaders.referer, undefined)
+  }
+})
+
+test("new overview cards open with current rolling dates and full site settings", async t => {
+  const page = await openPage(t)
+  const now = Date.now()
+  await page.clock.setFixedTime(new Date(now - 2 * 60 * 60 * 1000))
+  let reads = 0
+  await page.route("**/api/v1/sites", route => {
+    // Simulate another administrator adding two.test just after initial discovery.
+    const sites = [{ id: "one.test", host: "one.test" }, { id: "empty.test", host: "empty.test" }]
+    if (++reads > 1) sites.splice(1, 0, { id: "two.test", host: "two.test", goals: ["signup"] })
+    return route.fulfill({ json: sites })
+  })
+  await page.goto(`${dashboard}/?range=24h`)
+  const card = page.getByRole("link", { name: "two.test", exact: true })
+  await card.waitFor()
+  await page.clock.setFixedTime(new Date(now))
+  const request = page.waitForRequest("**/api/v1/sites/two.test/dashboard?*")
+  await card.click()
+  const params = new URL((await request).url()).searchParams
+  assert.equal(Date.parse(params.get("to")), Math.floor(now / 1000) * 1000 + 1000)
+  await page.getByText("signup", { exact: true }).waitFor()
+  assert.equal(reads, 2)
+})
 
 // Runs inside Chrome. Record every DOM commit, including a disappearing value or popup
 // after the first complete render. Polling only the final counts would miss a split update.

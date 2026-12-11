@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react"
 import { Link as RouterLink, useLocation } from "react-router"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import type { Range, Site, Stats } from "../lib/api"
-import { errorMessage } from "../lib/api"
+import { errorMessage, InvalidReportRange } from "../lib/api"
 import { chartColors } from "../lib/chart-colors"
 import { combineReports } from "../lib/combine-reports"
 import { dashboardHref } from "../lib/dashboard-search"
@@ -34,7 +34,7 @@ export function SiteOverview({
   const [page, setPage] = useState(0)
   const result = useQuery(overviewQueryOptions(discoveredSites, range))
   const sites = result.data?.data.sites ?? discoveredSites
-  const reports = result.data?.data.reports
+  const reports = result.error instanceof InvalidReportRange ? undefined : result.data?.data.reports
   const bySite = new Map(reports?.map((report) => [report.site, report]))
   const loading = result.isFetching && !reports
   const pageCount = Math.max(1, Math.ceil(sites.length / WEBSITES_PER_PAGE))

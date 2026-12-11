@@ -112,6 +112,7 @@ test("standalone bundle preserves payloads, attribution, and privacy defaults", 
   assert.equal(init.method, "POST")
   assert.equal(init.keepalive, true)
   assert.equal(init.credentials, "omit")
+  assert.equal(init.referrer, "")
   assert.equal((init.headers as Record<string, string>)["Content-Type"], "text/plain")
   assert.equal(payload.domain, "group.example.com")
   assert.equal(payload.name, "pageview")
@@ -208,6 +209,16 @@ test("visitor IDs are opt-in, persistent, and isolated by domain", () => {
   assert.match(visitorId, /^[0-9a-f-]{36}$/)
   assert.equal(first.requests[0].payload.visitor_id, second.requests[0].payload.visitor_id)
   assert.notEqual(first.requests[0].payload.visitor_id, other.requests[0].payload.visitor_id)
+})
+
+test("malformed opt-in visitor IDs are replaced before the first request", () => {
+  const key = "bucketstream:visitor:site.example.com"
+  const store = new Map([[key, "invalid"]])
+  const first = browser({ visitors: true, store })
+  const repaired = store.get(key)
+  assert.match(repaired ?? "", /^[0-9a-f-]{36}$/)
+  assert.equal(first.requests[0].payload.visitor_id, repaired)
+  assert.equal(browser({ visitors: true, store }).requests[0].payload.visitor_id, repaired)
 })
 
 test("blocked storage and malformed referrers do not prevent collection", () => {

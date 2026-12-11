@@ -20,7 +20,7 @@ export function trackingSnippet(collector: string, hostname: string): string | u
       return undefined
     // The collector serves the tracker at its root, independently of dashboard routing.
     if (url.pathname !== "/") return undefined
-    return `<script defer src="${escapeAttribute(url.origin)}/tracker.js" data-domain="${escapeAttribute(hostname)}"></script>`
+    return `<script defer referrerpolicy="no-referrer" src="${escapeAttribute(url.origin)}/tracker.js" data-domain="${escapeAttribute(hostname)}"></script>`
   } catch {
     return undefined
   }

@@ -171,10 +171,10 @@ cargo-resolved,rustversion,1.0.23,MIT OR Apache-2.0,https://github.com/dtolnay/r
 cargo-resolved,ryu,1.0.23,Apache-2.0 OR BSL-1.0,https://github.com/dtolnay/ryu,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-BOOST
 cargo-resolved,scopeguard,1.2.0,MIT OR Apache-2.0,https://github.com/bluss/scopeguard,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
 cargo-resolved,semver,1.0.28,MIT OR Apache-2.0,https://github.com/dtolnay/semver,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
-cargo-resolved,serde,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
-cargo-resolved,serde_core,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
-cargo-resolved,serde_derive,1.0.229,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
-cargo-resolved,serde_json,1.0.154,MIT OR Apache-2.0,https://github.com/serde-rs/json,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_core,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_derive,1.0.230,MIT OR Apache-2.0,https://github.com/serde-rs/serde,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
+cargo-resolved,serde_json,1.0.157,MIT OR Apache-2.0,https://github.com/serde-rs/json,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
 cargo-resolved,serde_urlencoded,0.7.1,MIT/Apache-2.0,https://github.com/nox/serde_urlencoded,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT
 cargo-resolved,serde_yaml_ng,0.10.0,MIT,https://github.com/acatton/serde-yaml-ng,Cargo metadata and local crate manifest,LICENSE
 cargo-resolved,sha1,0.11.0,MIT OR Apache-2.0,https://github.com/RustCrypto/hashes,Cargo metadata and local crate manifest,LICENSE-APACHE | LICENSE-MIT

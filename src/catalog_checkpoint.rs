@@ -19,6 +19,7 @@ use crate::{
 
 const CHUNK_BYTES: usize = 32 * 1024;
 const MANIFEST_BYTES: usize = 32 * 1024 * 1024;
+const JOURNAL: &str = "catalog-checkpoint.json";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct Manifest {
@@ -34,6 +35,80 @@ struct Manifest {
 struct Remote {
     manifest: Manifest,
     etag: String,
+}
+
+// An ETag protects a running writer, but a stale disk can read a newer ETag
+// on restart. Remember the precise checkpoint this disk was built from.
+#[derive(Debug, Serialize, Deserialize)]
+struct Lineage {
+    archive: String,
+    published: Option<String>,
+    publishing: Option<String>,
+}
+
+fn identity(manifest: &Manifest) -> Result<String> {
+    Ok(chunk_digest(&serde_json::to_vec(manifest)?))
+}
+
+impl Lineage {
+    fn verify(&self, archive: &str, remote: Option<&Manifest>) -> Result<()> {
+        let current = remote.map(identity).transpose()?;
+        ensure!(
+            self.archive == archive
+                && (current == self.published || (current.is_some() && current == self.publishing)),
+            "S3 checkpoint diverged from this data directory; preserve this volume and inspect both histories before recovery"
+        );
+        Ok(())
+    }
+
+    fn store(&self, directory: &Path) -> Result<()> {
+        let temporary = TemporaryCatalog::new(directory);
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temporary.0)?;
+        serde_json::to_writer(&mut file, self)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary.0, directory.join(JOURNAL))?;
+        #[cfg(unix)]
+        File::open(directory)?.sync_all()?;
+        Ok(())
+    }
+}
+
+// One-time upgrade from releases without a local journal. A shared numeric
+// snapshot ID alone cannot distinguish two branches after a disk replacement.
+fn verify_legacy_catalog(catalog: &Path, restored: &Path) -> Result<()> {
+    let db = Connection::open(catalog)?;
+    let backup = restored
+        .to_str()
+        .context("checkpoint path must be UTF-8")?
+        .replace('\'', "''");
+    db.execute_batch(&format!(
+        "ATTACH '{backup}' AS published (TYPE duckdb, READ_ONLY)"
+    ))?;
+    let shared: bool = db.query_row(
+        "WITH head AS (SELECT max(snapshot_id) AS id FROM published.ducklake_snapshot)
+         SELECT EXISTS(
+             SELECT * FROM published.ducklake_snapshot
+             WHERE snapshot_id = (SELECT id FROM head)
+             INTERSECT SELECT * FROM main.ducklake_snapshot
+         ) AND NOT EXISTS (
+             SELECT data_file_id, table_id, begin_snapshot, path FROM published.ducklake_data_file
+             WHERE end_snapshot IS NULL
+             EXCEPT
+             SELECT data_file_id, table_id, begin_snapshot, path FROM main.ducklake_data_file, head
+             WHERE begin_snapshot <= id AND (end_snapshot IS NULL OR end_snapshot > id)
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(
+        shared,
+        "local DuckLake history does not contain the published snapshot"
+    );
+    Ok(())
 }
 
 struct TemporaryCatalog(PathBuf);
@@ -103,7 +178,25 @@ impl CatalogCheckpoint {
         };
         checkpoint.remote = checkpoint.read_remote().await?;
         let catalog = directory.join(DUCKLAKE_CATALOG_FILE);
-        if !catalog.try_exists()? {
+        let exists = catalog.try_exists()?;
+        let journal = directory.join(JOURNAL);
+        let remote = checkpoint.remote.as_ref().map(|r| &r.manifest);
+        if journal.try_exists()? {
+            let lineage: Lineage = serde_json::from_reader(File::open(journal)?)?;
+            lineage.verify(&checkpoint.archive, remote)?;
+        } else if let Some(manifest) = remote {
+            if exists {
+                let backup = TemporaryCatalog::new(directory);
+                checkpoint.restore(manifest, &backup.0).await?;
+                verify_legacy_catalog(&catalog, &backup.0)?;
+            } else {
+                ensure!(
+                    !directory.join(crate::config::SPOOL_FILE).try_exists()?,
+                    "unpaired SQLite spool; preserve the volume and restore the matching catalog"
+                );
+            }
+        }
+        if !exists {
             if let Some(remote) = &checkpoint.remote {
                 checkpoint.restore(&remote.manifest, &catalog).await?;
             } else {
@@ -122,7 +215,18 @@ impl CatalogCheckpoint {
                 );
             }
         }
+        checkpoint.record(remote, None)?;
         Ok(Some(checkpoint))
+    }
+
+    fn record(&self, published: Option<&Manifest>, publishing: Option<&Manifest>) -> Result<()> {
+        Lineage {
+            archive: self.archive.clone(),
+            published: published.map(identity).transpose()?,
+            publishing: publishing.map(identity).transpose()?,
+        }
+        .store(&self.directory)
+        .context("persist local checkpoint lineage")
     }
 
     fn key(&self, name: &str) -> String {
@@ -252,6 +356,7 @@ impl CatalogCheckpoint {
         if let Some(pending) = &self.pending {
             let actual = self.read_remote().await?;
             if actual.as_ref().is_some_and(|r| r.manifest == *pending) {
+                self.record(Some(pending), None)?;
                 self.remote = actual;
             } else {
                 ensure!(
@@ -326,6 +431,8 @@ impl CatalogCheckpoint {
             bytes.len() <= MANIFEST_BYTES,
             "catalog checkpoint manifest exceeds size budget"
         );
+        // If the process dies during PUT, either exact manifest can be live.
+        self.record(self.remote.as_ref().map(|r| &r.manifest), Some(&manifest))?;
         self.pending = Some(manifest.clone());
         let put = |body| {
             self.client
@@ -363,6 +470,7 @@ impl CatalogCheckpoint {
             .e_tag()
             .context("missing published checkpoint ETag")?
             .to_owned();
+        self.record(Some(&manifest), None)?;
         self.remote = Some(Remote { manifest, etag });
         self.pending = None;
         println!(
@@ -408,4 +516,79 @@ async fn limited_body(mut body: ByteStream, limit: usize) -> Result<Vec<u8>> {
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_recorded_heads_may_survive_a_restart() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("lineage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir)?;
+        let published = Manifest {
+            format: 1,
+            archive: "s3://bucket/events/".to_owned(),
+            watermark: 5,
+            snapshot_id: Some(42),
+            catalog_bytes: 1,
+            chunks: vec![chunk_digest(b"a")],
+        };
+        let mut candidate = published.clone();
+        candidate.chunks[0] = chunk_digest(b"b");
+        let mut fork = candidate.clone();
+        fork.chunks[0] = chunk_digest(b"c");
+        let archive = &published.archive;
+        let mut journal = Lineage {
+            archive: archive.clone(),
+            published: Some(identity(&published)?),
+            publishing: Some(identity(&candidate)?),
+        };
+        journal.store(&dir)?;
+        let saved: Lineage = serde_json::from_reader(File::open(dir.join(JOURNAL))?)?;
+        saved.verify(archive, Some(&published))?;
+        saved.verify(archive, Some(&candidate))?;
+        assert!(saved.verify(archive, Some(&fork)).is_err());
+        assert!(saved.verify(archive, None).is_err());
+        assert!(
+            saved
+                .verify("s3://other/events/", Some(&published))
+                .is_err()
+        );
+        journal.published = journal.publishing.take();
+        journal.store(&dir)?;
+        let saved: Lineage = serde_json::from_reader(File::open(dir.join(JOURNAL))?)?;
+        saved.verify(archive, Some(&candidate))?;
+        assert!(saved.verify(archive, Some(&published)).is_err());
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn adoption_requires_matching_snapshot_and_active_files() -> Result<()> {
+        let dir = std::env::temp_dir();
+        let local = TemporaryCatalog::new(&dir);
+        let published = TemporaryCatalog::new(&dir);
+        for path in [&local.0, &published.0] {
+            Connection::open(path)?.execute_batch(
+                "CREATE TABLE ducklake_snapshot AS SELECT 1 AS snapshot_id, 123 AS snapshot_time;
+                 CREATE TABLE ducklake_data_file AS SELECT 0 AS data_file_id, 2 AS table_id,
+                     1 AS begin_snapshot, NULL::INTEGER AS end_snapshot, 'original.parquet' AS path;"
+            )?;
+        }
+        Connection::open(&local.0)?.execute_batch(
+            "INSERT INTO ducklake_snapshot VALUES (2, 456);
+             UPDATE ducklake_data_file SET end_snapshot = 2;",
+        )?;
+        verify_legacy_catalog(&local.0, &published.0)?;
+        Connection::open(&published.0)?
+            .execute_batch("UPDATE ducklake_snapshot SET snapshot_time = 789;")?;
+        assert!(verify_legacy_catalog(&local.0, &published.0).is_err());
+        Connection::open(&published.0)?.execute_batch(
+            "UPDATE ducklake_snapshot SET snapshot_time = 123;
+             UPDATE ducklake_data_file SET path = 'different.parquet';",
+        )?;
+        assert!(verify_legacy_catalog(&local.0, &published.0).is_err());
+        Ok(())
+    }
 }

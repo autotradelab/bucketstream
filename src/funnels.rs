@@ -53,6 +53,25 @@ impl Funnel {
         }
         Ok(())
     }
+
+    pub fn prepare_for_save(&mut self) -> Result<(), &'static str> {
+        self.validate()?; // Reject queries and fragments before URL parsing strips them.
+        self.normalize_pages()?;
+        self.validate() // Percent encoding can push a valid input over the byte limit.
+    }
+
+    // Use the same HTTP URL parser as the collector. Appending to a fixed
+    // origin keeps a leading double slash part of the path.
+    fn normalize_pages(&mut self) -> Result<(), &'static str> {
+        for step in &mut self.steps {
+            if let Step::Page(path) = step {
+                let url = url::Url::parse(&format!("https://example.invalid{path}"))
+                    .map_err(|_| "Invalid page path")?;
+                *path = url.path().to_owned();
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -91,10 +110,21 @@ fn count_with_limit(
     limit: usize,
     paths: ReportPaths,
 ) -> Result<Option<Vec<ResultRow>>> {
+    // Older manifests can contain unencoded paths. Normalize the report copy
+    // before assigning tokens, so equivalent steps join to each event once.
+    let mut results = Vec::with_capacity(definitions.len());
+    for mut definition in definitions.iter().cloned() {
+        definition.normalize_pages().map_err(anyhow::Error::msg)?;
+        results.push(ResultRow {
+            reached: vec![0; definition.steps.len()],
+            definition,
+        });
+    }
     let mut tokens = Vec::new();
     let mut ids = HashMap::new();
     let mut programs = Vec::with_capacity(definitions.len());
-    for funnel in definitions {
+    for result in &results {
+        let funnel = &result.definition;
         let mut program = Vec::with_capacity(funnel.steps.len());
         for step in &funnel.steps {
             let key = match step {
@@ -131,13 +161,6 @@ fn count_with_limit(
         serde_json::to_string(&tokens)?,
         (limit + 1) as i64
     ])?;
-    let mut results: Vec<_> = definitions
-        .iter()
-        .map(|f| ResultRow {
-            definition: f.clone(),
-            reached: vec![0; f.steps.len()],
-        })
-        .collect();
     let mut progress = vec![0; definitions.len()];
     let mut previous = None;
     while let Some(row) = events.next()? {
@@ -164,6 +187,22 @@ fn count_with_limit(
 mod tests {
     use super::*;
     use crate::{model::SiteId, reporting::ReportQuery};
+
+    #[test]
+    fn page_steps_use_collector_url_paths_and_encoded_byte_limits() -> Result<()> {
+        let mut funnel: Funnel = serde_json::from_str(
+            r#"{"name":"Checkout","steps":[{"kind":"page","value":"/shop/../café"},{"kind":"page","value":"//shop/%2F"}]}"#,
+        )?;
+        funnel.prepare_for_save().unwrap();
+        assert_eq!(funnel.steps[0], Step::Page("/caf%C3%A9".into()));
+        assert_eq!(funnel.steps[1], Step::Page("//shop/%2F".into()));
+        funnel.steps[0] = Step::Page("/shop?ref=home".into());
+        assert!(funnel.prepare_for_save().is_err());
+        funnel.steps[0] = Step::Page(format!("/{}", "é".repeat(350)));
+        assert!(funnel.validate().is_ok());
+        assert!(funnel.prepare_for_save().is_err());
+        Ok(())
+    }
 
     #[test]
     fn counts_ordered_steps_across_archive_and_tail() -> Result<()> {
@@ -209,6 +248,20 @@ mod tests {
             ],
         };
         let definitions = [funnel];
+        let mut legacy = definitions[0].clone();
+        legacy.steps[0] = Step::Page("/shop/../pricing".into());
+        let normalized = count(
+            &lake,
+            &scope,
+            range,
+            Sequence(9),
+            &[legacy, definitions[0].clone()],
+            ReportPaths::All,
+        )?
+        .unwrap();
+        for row in normalized {
+            assert_eq!(row.reached, [4, 2, 1]);
+        }
         let result = count(
             &lake,
             &scope,

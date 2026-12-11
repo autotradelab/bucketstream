@@ -1,4 +1,7 @@
-use std::{cmp::Reverse, collections::HashMap};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+};
 
 use crate::model::Hostname;
 use anyhow::Context;
@@ -61,25 +64,38 @@ pub struct Referrers {
     domains: HashMap<String, Vec<(String, Attribution)>>,
     chatbot_sources: HashMap<String, Attribution>,
     icon_hosts: HashMap<String, String>,
+    icon_domains: HashSet<String>,
 }
 
 impl Referrers {
     pub fn load() -> anyhow::Result<Self> {
-        let path = std::env::var_os("BUCKETSTREAM_REFERRER_RULES")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "vendor/snowplow-referer-parser/referers.yml".into());
-        Self::from_path(&path)
+        let bundled = include_str!("../vendor/snowplow-referer-parser/referers.yml");
+        let public_rules = Self::from_text(bundled).context("parse bundled referrer rules")?;
+        let Some(path) = std::env::var_os("BUCKETSTREAM_REFERRER_RULES") else {
+            return Ok(public_rules);
+        };
+        let path = std::path::PathBuf::from(path);
+        let data = std::fs::read_to_string(&path)
+            .with_context(|| format!("read referrer rules at {}", path.display()))?;
+        public_rules
+            .with_custom_attribution(&data)
+            .with_context(|| format!("parse referrer rules at {}", path.display()))
     }
 
-    fn from_path(path: &std::path::Path) -> anyhow::Result<Self> {
-        let data = std::fs::read_to_string(path)
-            .with_context(|| format!("read referrer rules at {}", path.display()))?;
-        let providers: HashMap<Medium, HashMap<String, Provider>> = serde_yaml_ng::from_str(&data)
-            .with_context(|| format!("parse referrer rules at {}", path.display()))?;
+    fn with_custom_attribution(mut self, data: &str) -> anyhow::Result<Self> {
+        let custom = Self::from_text(data)?;
+        self.domains = custom.domains;
+        self.chatbot_sources = custom.chatbot_sources;
+        Ok(self)
+    }
+
+    fn from_text(data: &str) -> anyhow::Result<Self> {
+        let providers: HashMap<Medium, HashMap<String, Provider>> = serde_yaml_ng::from_str(data)?;
         let mut rules = Self {
             domains: HashMap::new(),
             chatbot_sources: HashMap::new(),
             icon_hosts: HashMap::new(),
+            icon_domains: HashSet::new(),
         };
         for (medium, providers) in providers {
             for (source, provider) in providers {
@@ -99,6 +115,9 @@ impl Referrers {
                 }
                 for rule in provider.domains {
                     let (host, path) = rule.split_at(rule.find('/').unwrap_or(rule.len()));
+                    if let Some(domain) = icon_domain(host) {
+                        rules.icon_domains.insert(domain);
+                    }
                     rules
                         .domains
                         .entry(host.to_ascii_lowercase())
@@ -137,17 +156,12 @@ impl Referrers {
 
     pub fn icon_host(&self, source: &str) -> Option<String> {
         let source = source.trim().to_ascii_lowercase();
-        self.icon_hosts
-            .get(&source)
-            .cloned()
-            .or_else(|| icon_domain(&source))
-            .or_else(|| {
-                let url = url::Url::parse(&source).ok()?;
-                (matches!(url.scheme(), "http" | "https")
-                    && url.username().is_empty()
-                    && url.password().is_none())
-                .then(|| icon_domain(url.host_str()?))?
-            })
+        self.icon_hosts.get(&source).cloned().or_else(|| {
+            // Only use hostnames from the shipped provider registry. A
+            // public DNS suffix does not make an observed hostname public.
+            let host = icon_domain(&source)?;
+            self.icon_domains.contains(&host).then_some(host)
+        })
     }
 
     pub fn by_url(&self, mut host: &str, path: &str) -> Option<&Attribution> {
@@ -194,11 +208,6 @@ mod tests {
             ("ChatGPT", "chatgpt.com"),
             ("LinkedIn", "linkedin.com"),
             ("Hacker News", "news.ycombinator.com"),
-            ("small-blog.example", "small-blog.example"),
-            (
-                "https://small-blog.example/post?q=value",
-                "small-blog.example",
-            ),
         ] {
             assert_eq!(rules.icon_host(source).as_deref(), Some(host));
         }
@@ -213,6 +222,9 @@ mod tests {
             "user@example.com",
             "localhost",
             "host.local",
+            "internal.example.com",
+            "https://internal.example.com/path",
+            "internal.google.com",
         ] {
             assert_eq!(rules.icon_host(source), None, "{source}");
         }
@@ -220,6 +232,23 @@ mod tests {
             icon_domain("WWW.Example.com.").as_deref(),
             Some("example.com")
         );
+    }
+
+    #[test]
+    fn custom_attribution_does_not_authorize_remote_icons() -> anyhow::Result<()> {
+        let public =
+            Referrers::from_text("search:\n  Example Search:\n    domains: [search.example.com]")?;
+        let rules = public.with_custom_attribution(
+            "unknown:\n  Internal Portal:\n    domains: [portal.example.com]",
+        )?;
+        assert!(rules.by_url("portal.example.com", "/").is_some());
+        assert!(rules.icon_host("Internal Portal").is_none());
+        assert!(rules.icon_host("portal.example.com").is_none());
+        assert_eq!(
+            rules.icon_host("Example Search").as_deref(),
+            Some("search.example.com")
+        );
+        Ok(())
     }
 
     #[test]

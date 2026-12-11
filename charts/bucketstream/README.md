@@ -52,6 +52,13 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
    Site administration defaults to disabled; if enabled, all dashboard users can
    create sites, so restrict access to administrators.
 
+   For the built-in Traefik JWT middleware, enable both `dashboard.ingress.enabled`
+   and `dashboard.access.enabled`. Set `dashboard.ingress.className` to your
+   Traefik IngressClass. If it has a custom name, set
+   `dashboard.access.traefikIngressClass` to the same name. The Traefik controller
+   must have the JWT plugin installed. Verify that anonymous report and admin
+   requests are denied before exposing the dashboard.
+
 ## Install
 
 From the repository root:
@@ -70,6 +77,8 @@ ingresses. Default values expose neither service outside the cluster.
 `sites: [example.com, app.example.com]` creates a site for each hostname when the S3 manifest is missing. Each canonical hostname becomes its site ID. Existing manifests retain their stored IDs. After first startup, set `autoSetup: false`; add sites using
 the protected dashboard with `siteAdmin: true`, or manage the manifest separately
 and restart the pod to reload it. List application subdomains separately. The bare hostname also covers its `www` alias.
+To start with no websites, use `sites: []` and enable `siteAdmin` so an authorized
+operator can add the first site from the dashboard.
 
 For a reverse proxy or ingress, list the proxy addresses that connect directly to Bucketstream and any trusted upstream hops. For Cloudflare, select `cf-connecting-ip` and ensure your ingress preserves it from Cloudflare only.
 

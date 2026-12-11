@@ -33,3 +33,4 @@ jobs:
           printf 'DUCKDB_LIB_DIR=%s\nLD_LIBRARY_PATH=%s\n' "$duckdb_dir" "$duckdb_dir" >> "$GITHUB_ENV"
       - run: cargo +1.96.0 clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo +1.96.0 test --all-targets --all-features --locked
+      - run: python3 -B -m unittest discover -s scripts -p 'test_cleanup_checkpoints.py'

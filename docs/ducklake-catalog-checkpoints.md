@@ -24,10 +24,9 @@ Bucketstream with its current catalog volume attached so it can publish the
 first checkpoint. Set `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS=false` to opt out and
 retain the local catalog across container replacements.
 
-## Local trial
+## Restart and recovery
 
-The test uses the same 30-second archive interval. Each catalog copy is
-split into 32 KiB content-addressed chunks. The collector uploads the
+Each catalog copy is split into 32 KiB content-addressed chunks. The collector uploads the
 changed chunks, then publishes the manifest with a conditional S3 write.
 On an empty disk it downloads the latest manifest, verifies each chunk,
 and restores the catalog before opening DuckLake. It seeds the fresh
@@ -50,16 +49,68 @@ period. Older catalog backups can require files beyond those protected
 by the latest checkpoint. S3 lifecycle policies and outside maintenance
 must preserve the files needed by any backup you intend to restore.
 
+The local `catalog-checkpoint.json` journal binds the data directory to an
+exact S3 manifest. Keep it with the DuckLake catalog, WAL and SQLite spool.
+Before publishing, the writer durably records the digests of the current and
+proposed manifests. A restart can reconcile either result of an interrupted
+upload. After confirmation only the new digest is accepted. This also
+prevents a superseded volume from silently replacing a newer checkpoint.
+
+On the first upgrade of a volume without a journal, Bucketstream temporarily
+downloads the published catalog. It checks that the local catalog contains
+the same latest published snapshot, including the snapshot timestamp, and
+that the published active data files existed on that snapshot locally.
+Allow room for one additional catalog. If the histories disagree, stop all
+writers and preserve both copies. Check the old volume for pending rows
+and unpublished commits before choosing a recovery point. To resume from
+S3, start on an empty directory and retain the old volume separately for
+reconciliation. Deleting the journal or copying only the old spool risks
+losing or miscounting accepted events.
+
 The worker starts its next flush interval before it drains the current
-batch. A maintenance operation that runs past the deadline can delay a
-flush. The temporary catalog copy needs space alongside the active
+batch. Each pass stops at the SQLite sequence it sampled so that maintenance
+can run even under continuous load. Shutdown waits for the spool writer
+before sampling the final sequence. A maintenance operation that runs past
+the deadline can delay a flush. The temporary catalog copy needs space alongside the active
 catalog, WAL, spool and query spill.
 
-On macOS with Docker Desktop, run `bash scripts/prove-ducklake-checkpoint.sh`.
-It uses an isolated RustFS bucket, replaces the collector's 10 GB disk
-twice after SIGKILL, and checks the dashboard and subsequent writes.
+## Remove obsolete catalog chunks
 
-## Trial result
+DuckLake retention removes rows from the active archive. Old checkpoint
+chunks can still contain inlined data, including session and visitor IDs,
+until you remove them. A blanket age rule can damage a current checkpoint
+because unchanged chunks are reused.
+
+For an unversioned bucket, stop **every** writer and restore operation using
+the archive, including on other machines. Keep them stopped through cleanup.
+Use a POSIX host with Python 3.9+ and the AWS CLI, with the same credentials,
+`BUCKETSTREAM_S3_ENDPOINT`, `BUCKETSTREAM_S3_URI` and explicit
+`BUCKETSTREAM_DATA_DIR` as the stopped writer. The command needs permission
+to read bucket versioning, list the archive, read the latest manifest and
+delete obsolete chunks. The file lock only protects the local directory.
+
+Run the preview first. Supply `--retain-manifest path/to/saved-latest.json`
+on **both** commands for every additional backup whose chunks must be kept.
+The script knows only about the live manifest and these explicit copies.
+Keep the corresponding Parquet objects separately for older backups.
+
+```sh
+python3 scripts/cleanup_checkpoints.py
+python3 scripts/cleanup_checkpoints.py --delete-after-stopping-writers
+```
+
+The script checks the completed local journal, checks that all referenced
+chunks appear in the inventory, and rechecks the live ETag before each
+deletion batch. Only unreferenced chunks last written more than seven days
+ago are eligible. Schedule this offline maintenance according to your
+retention needs. Versioned buckets need a separate version-aware policy.
+
+## Local trial
+
+Run [the restart proof](development.md#verify-recovery) for a disposable
+RustFS test of fresh-disk recovery, retry handling and stale-volume refusal.
+
+## Earlier 30-second flush trial
 
 The collector published checkpoints through sequences 3 and 4 exactly
 30 seconds apart. After SIGKILL and replacement of the first disk, it

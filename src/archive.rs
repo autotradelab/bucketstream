@@ -140,7 +140,7 @@ pub fn start(
                         }
                         Ok(retained)
                     }) {
-                        Ok(true) => continue,
+                        Ok(true) => {}
                         Ok(false) => match crate::metrics::operation("archive_cleanup", || {
                             clean_retention_files(connection, checkpoint.as_mut())
                         }) {
@@ -234,7 +234,21 @@ fn drain_pending(
         checkpoint.sync(lake, archived)?;
     }
     spool::reclaim(local, archived)?;
-    while flush(local, lake, checkpoint)? {}
+    // Only chase rows visible at the beginning of this pass. Otherwise a
+    // perpetually full spool can starve retention and compaction. The final
+    // pass runs after the SQLite writer has stopped, so it drains everything.
+    let through = spool::accepted_sequence(local)?;
+    let mut cursor = archived;
+    while cursor < through {
+        let events = spool::batch(local, ARCHIVE_BATCH_SIZE, through)?;
+        let Some(&(last, _)) = events.last() else {
+            break;
+        };
+        crate::metrics::operation("archive_flush", || {
+            flush_batch(local, lake, &events, last, checkpoint.as_mut())
+        })?;
+        cursor = last;
+    }
     Ok(())
 }
 
@@ -429,27 +443,13 @@ fn reconcile_summary_coverage(lake: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-fn flush(
-    local: &rusqlite::Connection,
-    lake: &mut Connection,
-    checkpoint: &mut Option<CatalogCheckpoint>,
-) -> Result<bool> {
-    let events = spool::batch(local, ARCHIVE_BATCH_SIZE)?;
-    let Some((last, _)) = events.last() else {
-        return Ok(false);
-    };
-    crate::metrics::operation("archive_flush", || {
-        flush_batch(local, lake, &events, *last, checkpoint.as_mut())
-    })
-}
-
 fn flush_batch(
     local: &rusqlite::Connection,
     lake: &mut Connection,
     events: &[(Sequence, crate::model::Event)],
     last: Sequence,
     checkpoint: Option<&mut CatalogCheckpoint>,
-) -> Result<bool> {
+) -> Result<()> {
     lake.execute("DELETE FROM stage", [])?;
     {
         let mut appender = lake.appender("stage")?;
@@ -599,7 +599,7 @@ fn flush_batch(
     }
     spool::reclaim(local, last)?;
     println!("archived {count} events through sequence {}", last.0);
-    Ok(events.len() as i64 == ARCHIVE_BATCH_SIZE)
+    Ok(())
 }
 
 fn compact(lake: &Connection) -> Result<()> {
@@ -1060,6 +1060,27 @@ mod tests {
             4
         );
         assert_eq!(count(&lake, "SELECT count(*) FROM archive.events")?, 4);
+
+        // A row arriving during reclaim belongs to the next pass. Simulate
+        // continuous arrivals without relying on scheduling a second thread.
+        local.execute_batch(
+            "DROP TABLE pending;
+             CREATE TABLE pending (
+                 seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id BLOB DEFAULT (zeroblob(16)),
+                 site TEXT DEFAULT 'one', host TEXT DEFAULT 'a.test', name TEXT DEFAULT 'pageview',
+                 path TEXT DEFAULT '/', received_second INTEGER DEFAULT 1, details TEXT
+             );
+             INSERT INTO pending (seq) VALUES (5);
+             CREATE TRIGGER arriving AFTER DELETE ON pending WHEN old.seq = 5
+             BEGIN INSERT INTO pending (seq) VALUES (6); END;",
+        )?;
+        drain_pending(&local, &mut lake, &mut None)?;
+        assert_eq!(watermark(&lake)?, Sequence(5));
+        assert!(spool::batch(&local, 1, Sequence(5))?.is_empty());
+        assert_eq!(spool::batch(&local, 1, Sequence(6))?[0].0, Sequence(6));
+        drain_pending(&local, &mut lake, &mut None)?;
+        assert_eq!(watermark(&lake)?, Sequence(6));
+        assert!(spool::batch(&local, 1, Sequence(6))?.is_empty());
         Ok(())
     }
 

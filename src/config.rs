@@ -19,6 +19,7 @@ pub const HTTP_SHUTDOWN_SECONDS: u64 = 5;
 pub const COLLECTOR_KEEP_ALIVE: Duration = Duration::from_secs(5);
 pub const RETRY_AFTER_SECONDS: &str = "1";
 pub const TRACKER_CACHE_CONTROL: &str = "public, max-age=3600";
+const DEFAULT_FAVICON_URL: &str = "https://icons.duckduckgo.com/ip3/{{domain}}.ico";
 pub const MAX_JSON_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_PAGE_PATH_BYTES: usize = 2_048;
 pub const MAX_USER_AGENT_BYTES: usize = 1_024;
@@ -80,6 +81,7 @@ pub struct Config {
     pub metrics_bind: Option<SocketAddr>,
     pub dashboard_dir: Option<PathBuf>,
     pub public_collector_url: Option<String>,
+    pub favicon_url: Option<String>,
     pub site_admin: bool,
     pub ingest_ip_requests_per_second: u32,
     pub ingest_ip_burst: std::num::NonZeroU32,
@@ -245,6 +247,7 @@ impl Config {
             public_collector_url: public_collector_origin(
                 &env::var("BUCKETSTREAM_PUBLIC_COLLECTOR_URL").unwrap_or_default(),
             )?,
+            favicon_url: favicon_url(&env::var("BUCKETSTREAM_FAVICON_URL").unwrap_or_default())?,
             site_admin,
             ingest_ip_requests_per_second,
             ingest_ip_burst,
@@ -334,6 +337,33 @@ fn public_collector_origin(value: &str) -> Result<Option<String>> {
     Ok(Some(url.origin().ascii_serialization()))
 }
 
+fn favicon_url(value: &str) -> Result<Option<String>> {
+    let value = match value.trim() {
+        "" => DEFAULT_FAVICON_URL,
+        "off" => return Ok(None),
+        value => value,
+    };
+    let message = "BUCKETSTREAM_FAVICON_URL must be off or an HTTPS URL with one {{domain}} in its path or query";
+    let (prefix, suffix) = value.split_once("{{domain}}").context(message)?;
+    let url = Url::parse(value).context(message)?;
+    ensure!(
+        url.scheme() == "https"
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && !suffix.contains("{{domain}}")
+            && (url.path().contains("%7B%7Bdomain%7D%7D")
+                || url
+                    .query()
+                    .is_some_and(|query| query.contains("{{domain}}")))
+            && Url::parse(&format!("{prefix}example.com{suffix}"))
+                .is_ok_and(|expanded| expanded.origin() == url.origin()),
+        "{message}"
+    );
+    Ok(Some(value.to_owned()))
+}
+
 impl SiteManifestConfig {
     fn load(archive: &Url) -> Result<Self> {
         let uri = env::var("BUCKETSTREAM_SITES_S3_URI").context("set BUCKETSTREAM_SITES_S3_URI")?;
@@ -402,5 +432,30 @@ mod s3_url_style_tests {
         assert_eq!(parse_s3_url_style("vhost").unwrap(), "vhost");
         assert!(parse_s3_url_style("virtual").is_err());
         assert!(parse_s3_url_style("").is_err());
+    }
+}
+
+#[cfg(test)]
+mod favicon_tests {
+    use super::{DEFAULT_FAVICON_URL, favicon_url};
+
+    #[test]
+    fn favicon_configuration_supports_default_custom_and_off() {
+        assert_eq!(
+            favicon_url("").unwrap().as_deref(),
+            Some(DEFAULT_FAVICON_URL)
+        );
+        assert!(favicon_url("off").unwrap().is_none());
+        let query = "https://icons.example.com/favicon?domain={{domain}}";
+        assert_eq!(favicon_url(query).unwrap().as_deref(), Some(query));
+        for invalid in [
+            "http://icons.example.com/{{domain}}",
+            "https://{{domain}}.example.com/icon",
+            "https://icons.example.com/static",
+            "https://icons.example.com/{{domain}}?domain={{domain}}",
+            "https://name:password@icons.example.com/{{domain}}",
+        ] {
+            assert!(favicon_url(invalid).is_err(), "{invalid}");
+        }
     }
 }

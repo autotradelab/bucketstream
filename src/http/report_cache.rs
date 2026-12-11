@@ -15,6 +15,8 @@ use std::{
 use tokio::sync::watch;
 
 const TTL: Duration = Duration::from_secs(30);
+// Allow one more TTL for a background refresh, even during repeated outages.
+const MAX_AGE: Duration = TTL.saturating_mul(2);
 const BACKGROUND_RETRY: Duration = Duration::from_secs(5);
 const MAX_ENTRIES: usize = 64;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -108,6 +110,15 @@ impl ReportCache {
             let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let CacheState { entries, refreshes } = &mut *state;
             let index = entries.iter().position(|e| e.key == key);
+            if let Some(i) = index
+                && entries[i]
+                    .value
+                    .as_ref()
+                    .is_some_and(|(at, _)| at.elapsed() >= MAX_AGE)
+            {
+                // Keep a running refresh so readers can still share its result.
+                entries[i].value = None;
+            }
             let entry = index.map(|i| &entries[i]);
             let stale = entry
                 .and_then(|e| e.value.as_ref())
@@ -199,9 +210,14 @@ impl ReportCache {
                     let mut entries = cache.0.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(entry) = entries.entries.iter_mut().find(|e| e.key == key) {
                         entry.pending = None;
-                        if let Ok(value) = &result {
-                            entry.value = (value.body.len() <= MAX_BODY_BYTES)
-                                .then(|| (Instant::now(), value.clone()));
+                        match &result {
+                            Ok(value) => {
+                                entry.value = (value.body.len() <= MAX_BODY_BYTES)
+                                    .then(|| (Instant::now(), value.clone()));
+                            }
+                            // A rollup can permanently invalidate a cached range.
+                            Err((StatusCode::BAD_REQUEST, _)) => entry.value = None,
+                            Err(_) => {}
                         }
                     }
                     sender.send_replace(Some(result));
@@ -379,6 +395,71 @@ mod tests {
         assert_eq!(
             stale.headers().get("X-Bucketstream-Report-Cache").unwrap(),
             "STALE"
+        );
+    }
+
+    #[actix_web::test]
+    async fn a_rollup_error_invalidates_the_cached_success() {
+        let cache = ReportCache::default();
+        cache.serve(key(), false, |_| compute()).await.unwrap();
+        cache.0.lock().unwrap().entries[0].value.as_mut().unwrap().0 = Instant::now() - TTL;
+        let invalid = (StatusCode::BAD_REQUEST, "rolled-up history");
+        let response = cache
+            .serve(key(), false, move |background| async move {
+                assert!(background);
+                Err(invalid)
+            })
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // Join the refresh if still pending, otherwise recompute the invalid range.
+        cache
+            .serve(key(), true, move |_| async move { Err(invalid) })
+            .await
+            .unwrap();
+        let response = cache
+            .serve(key(), false, move |background| async move {
+                assert!(!background);
+                Err(invalid)
+            })
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[actix_web::test]
+    async fn expired_reports_wait_for_a_running_refresh() {
+        let cache = ReportCache::default();
+        cache.serve(key(), false, |_| compute()).await.unwrap();
+        cache.0.lock().unwrap().entries[0].value.as_mut().unwrap().0 = Instant::now() - TTL;
+        let (finish, wait) = oneshot::channel();
+        cache
+            .serve(key(), false, |background| async move {
+                assert!(background);
+                wait.await.unwrap();
+                Err(BUSY)
+            })
+            .await
+            .unwrap();
+        cache.0.lock().unwrap().entries[0].value.as_mut().unwrap().0 = Instant::now() - MAX_AGE;
+        let (failed, _) = tokio::join!(
+            cache.serve(key(), false, |_| async { panic!("duplicate refresh") }),
+            async { finish.send(()).unwrap() }
+        );
+        assert_eq!(failed.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+        let response = cache
+            .serve(key(), false, |background| async move {
+                assert!(!background);
+                compute().await
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            response
+                .headers()
+                .get("X-Bucketstream-Report-Cache")
+                .unwrap(),
+            "MISS"
         );
     }
 

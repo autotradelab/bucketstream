@@ -1,6 +1,7 @@
 import { Avatar } from "@astryxdesign/core/Avatar"
 import { Icon } from "@astryxdesign/core/Icon"
 import { Text } from "@astryxdesign/core/Text"
+import { useQuery } from "@tanstack/react-query"
 import {
   Bot,
   CircleHelp,
@@ -23,9 +24,10 @@ import {
 import { useState } from "react"
 import globe from "../assets/globe.svg"
 import google from "../assets/google.svg"
+import { readFaviconUrl } from "../lib/api"
 import { browserIcon } from "../lib/browser-icons"
 import { operatingSystemIcon } from "../lib/operating-system-icons"
-import { faviconUrl, sourceHost } from "../lib/source-icons"
+import { faviconUrl } from "../lib/source-icons"
 
 const DEVICE_ICONS: Record<string, LucideIcon> = {
   desktop: Monitor,
@@ -81,6 +83,12 @@ export function BrandAvatar({
   kind: "browser" | "operating-system" | "origin" | "device" | "channel" | "country"
   iconHost?: string
 }) {
+  const { data: faviconTemplate } = useQuery({
+    queryKey: ["bucketstream", "favicon-config"],
+    queryFn: ({ signal }) => readFaviconUrl(signal),
+    staleTime: Infinity,
+    enabled: kind === "origin" && !!iconHost && iconHost !== "google.com",
+  })
   if (kind === "country") {
     const code = label.toUpperCase()
     return /^[A-Z]{2}$/.test(code) && code !== "ZZ" ? (
@@ -106,8 +114,7 @@ export function BrandAvatar({
       />
     )
   }
-  const host = kind === "origin" ? sourceHost(iconHost ?? label) : undefined
-  const src = host === "google.com" ? google : faviconUrl(host ?? "")
+  const src = iconHost === "google.com" ? google : faviconUrl(iconHost, faviconTemplate)
 
   if (kind === "origin" && !src) {
     return <Icon icon={Globe} size="md" color="secondary" aria-hidden />

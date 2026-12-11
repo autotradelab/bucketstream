@@ -218,7 +218,6 @@ impl Sites {
                 "goals must be distinct custom event names"
             );
         }
-        ensure!(!ordered.is_empty(), "configure at least one site");
         let mut by_id = HashMap::new();
         let mut by_host = HashMap::new();
         for (index, site) in ordered.iter().enumerate() {
@@ -265,6 +264,14 @@ fn canonical_hostname(host: &Hostname) -> Hostname {
 #[cfg(test)]
 mod www_grouping_tests {
     use super::*;
+
+    #[test]
+    fn an_empty_registry_can_be_bootstrapped_and_loaded() {
+        for sites in [Sites::from_bootstrap(b"[]"), Sites::parse(b"[]")] {
+            let sites = sites.unwrap();
+            assert!(sites.ordered().is_empty());
+        }
+    }
 
     fn site(id: &str, host: &str) -> Site {
         let mut site = Site::new(Hostname::try_from(host.to_owned()).unwrap());

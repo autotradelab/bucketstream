@@ -96,12 +96,12 @@ impl Registry {
         steps: Option<Vec<Step>>,
         previous: Option<&[Step]>,
     ) -> Result<bool, CreateError> {
-        let next = steps.map(|steps| Funnel {
+        let mut next = steps.map(|steps| Funnel {
             name: name.clone(),
             steps,
         });
-        if let Some(funnel) = &next {
-            funnel.validate().map_err(CreateError::Invalid)?;
+        if let Some(funnel) = &mut next {
+            funnel.prepare_for_save().map_err(CreateError::Invalid)?;
         }
         self.update(|_, ordered| {
             let site = ordered

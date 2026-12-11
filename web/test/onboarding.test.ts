@@ -15,9 +15,9 @@ test("discovery failures are not treated as an empty account", async (context) =
 
 test("tracker uses the supplied collector and registered hostname", () => {
   assert.equal(trackingSnippet(" https://collect.example.com/ ", "www.example.com"),
-    '<script defer src="https://collect.example.com/tracker.js" data-domain="www.example.com"></script>')
+    '<script defer referrerpolicy="no-referrer" src="https://collect.example.com/tracker.js" data-domain="www.example.com"></script>')
   assert.equal(trackingSnippet("http://localhost:8080", "localhost"),
-    '<script defer src="http://localhost:8080/tracker.js" data-domain="localhost"></script>')
+    '<script defer referrerpolicy="no-referrer" src="http://localhost:8080/tracker.js" data-domain="localhost"></script>')
 })
 
 test("incomplete and ambiguous collector addresses do not produce install snippets", () => {
@@ -29,7 +29,7 @@ test("incomplete and ambiguous collector addresses do not produce install snippe
 
 test("hostname attributes cannot break out of the generated HTML", () => {
   assert.equal(trackingSnippet("https://collect.example.com", 'a"<>&'),
-    '<script defer src="https://collect.example.com/tracker.js" data-domain="a&quot;&lt;&gt;&amp;"></script>')
+    '<script defer referrerpolicy="no-referrer" src="https://collect.example.com/tracker.js" data-domain="a&quot;&lt;&gt;&amp;"></script>')
 })
 
 

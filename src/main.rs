@@ -149,12 +149,18 @@ async fn serve() -> Result<()> {
         let site_admin = config.site_admin;
         let admin_slots = web::Data::new(tokio::sync::Semaphore::new(config::ADMIN_WRITE_SLOTS));
         let public_collector_url = config.public_collector_url;
+        let favicon_url = config.favicon_url;
         HttpServer::new(move || {
             let app = App::new()
                 .app_data(data.clone())
                 .app_data(admin_slots.clone())
                 .configure(|routes| {
-                    http::configure_dashboard(routes, site_admin, public_collector_url.as_deref())
+                    http::configure_dashboard(
+                        routes,
+                        site_admin,
+                        public_collector_url.as_deref(),
+                        favicon_url.as_deref(),
+                    )
                 })
                 .wrap(
                     actix_web::middleware::DefaultHeaders::new()

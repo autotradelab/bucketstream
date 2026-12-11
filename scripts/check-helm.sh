@@ -56,7 +56,16 @@ if helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=fa
 fi
 echo 'Helm rendering and invalid configuration checks passed'
 
-vhost_render="$(helm template bucketstream "$chart" --namespace bucketstream -f "$values" --set s3.endpoint=https://storage.example.com --set s3.urlStyle=vhost --set s3.region=test-region --set trustProxyHeaders=true --set clientIpHeader=x-forwarded-for --set dashboard.ingress.enabled=true --set dashboard.access.enabled=true --set dashboard.access.issuer=https://auth.example.com --set dashboard.access.audience=example-audience)"
+icons_off="$(helm template bucketstream "$chart" -f "$values" --set-string dashboard.faviconUrl=off)"
+grep -Fq 'BUCKETSTREAM_FAVICON_URL: "off"' <<<"$icons_off"
+
+access_values=(--set dashboard.access.enabled=true --set dashboard.access.issuer=https://auth.example.com --set dashboard.access.audience=example-audience)
+for override in 'dashboard.ingress.enabled=false' 'dashboard.ingress.enabled=true,dashboard.ingress.className=nginx' 'dashboard.ingress.enabled=true,dashboard.ingress.className='; do
+  if helm template bucketstream "$chart" -f "$values" "${access_values[@]}" --set "$override" >/dev/null 2>&1; then
+    echo "expected dashboard access rejection: $override" >&2; exit 1
+  fi
+done
+vhost_render="$(helm template bucketstream "$chart" --namespace bucketstream -f "$values" --set s3.endpoint=https://storage.example.com --set s3.urlStyle=vhost --set s3.region=test-region --set trustProxyHeaders=true --set clientIpHeader=x-forwarded-for --set dashboard.ingress.enabled=true --set dashboard.ingress.className=traefik-private --set dashboard.access.traefikIngressClass=traefik-private "${access_values[@]}")"
 grep -Fq 'BUCKETSTREAM_S3_URL_STYLE: "vhost"' <<<"$vhost_render"
 grep -Fq 'AWS_REGION: "test-region"' <<<"$vhost_render"
 

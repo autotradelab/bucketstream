@@ -50,9 +50,11 @@ collector:
 dashboard:
   # Optional dashboard name and square logo URL.
   branding: {}
+  faviconUrl: "" # HTTPS URL with {{domain}}, empty for DuckDuckGo, or "off".
   # Optional origin JWT validation; requires Traefik with the jwt plugin installed.
   access:
     enabled: false
+    traefikIngressClass: traefik # Set to the Traefik IngressClass installed in your cluster.
     issuer: ""
     audience: ""
   ingress:

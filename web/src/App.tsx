@@ -28,7 +28,7 @@ import { WebsiteReport } from "./components/WebsiteReport"
 import {
   canCreateSites,
   errorMessage,
-  type Range,
+  InvalidReportRange,
   readBreakdowns,
   readRealtime,
   readSites,
@@ -37,14 +37,18 @@ import {
 import { useBranding } from "./lib/branding"
 import { type DashboardView, dashboardHref, dashboardSearch } from "./lib/dashboard-search"
 import { formatRange, makeRange, number, type Preset, presets } from "./lib/range"
-import { dashboardKey, dashboardQueryOptions, reportCacheOptions } from "./lib/report-queries"
+import {
+  dashboardKey,
+  dashboardQueryOptions,
+  reportCacheOptions,
+  sitesKey,
+} from "./lib/report-queries"
 import type { Measure, ReportMetric } from "./lib/reporting"
 
 const viewPreferenceKey = "bucketstream.dashboardView"
 const initialPreset = presets[1]
 const dateOptions = presets.map(({ label, description }) => ({ value: label, label: description }))
 const ALL_SITES = "__all_sites__"
-const sitesKey = ["bucketstream", "sites"] as const
 const realtimeKey = (site: string | undefined, host?: string) =>
   ["bucketstream", "realtime", site, host] as const
 
@@ -80,14 +84,33 @@ export default function App() {
   const navigate = useNavigate()
   const [metric, setMetric] = useState<ReportMetric>("pageviews")
   const preset = presets.find(({ label }) => label === rangeLabel) ?? initialPreset
-  const initialRange = useMemo(() => makeRange(preset), [preset])
-  const [refreshedRange, setRefreshedRange] = useState<{ initial: Range; current: Range }>()
-  const range = refreshedRange?.initial === initialRange ? refreshedRange.current : initialRange
+  const [rangeRevision, setRangeRevision] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Re-anchor relative dates when navigating, resuming or refreshing.
+  const range = useMemo(
+    () => makeRange(preset),
+    [preset, selectedSite, selectedHost, settings, rangeRevision],
+  )
+
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === "visible") setRangeRevision((value) => value + 1)
+    }
+    document.addEventListener("visibilitychange", resume)
+    const timer =
+      range.interval === "day"
+        ? window.setTimeout(resume, Date.parse(range.to) - Date.now())
+        : undefined
+    return () => {
+      document.removeEventListener("visibilitychange", resume)
+      window.clearTimeout(timer)
+    }
+  }, [range])
 
   const discovery = useQuery({
     queryKey: sitesKey,
     queryFn: ({ signal }) => readSites(signal),
-    staleTime: Infinity,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
     retry: 1,
   })
   const siteAdmin = useQuery({
@@ -162,9 +185,10 @@ export default function App() {
 
   function refreshReport() {
     if (!currentSite) return
+    void client.invalidateQueries({ queryKey: sitesKey })
     const nextRange = makeRange(preset)
     if (nextRange.from !== range.from || nextRange.to !== range.to) {
-      setRefreshedRange({ initial: initialRange, current: nextRange })
+      setRangeRevision((value) => value + 1)
     } else {
       void client.invalidateQueries({
         queryKey: dashboardKey(currentSite, range, host),
@@ -174,8 +198,10 @@ export default function App() {
     void client.refetchQueries({ queryKey: realtimeKey(site, host), exact: true })
   }
 
-  const report = historical.data?.data.stats
-  const breakdowns = historical.data?.data.breakdowns
+  const dashboardData =
+    historical.error instanceof InvalidReportRange ? undefined : historical.data?.data
+  const report = dashboardData?.stats
+  const breakdowns = dashboardData?.breakdowns
   const refreshing =
     !!historical.data && (historical.isFetching || (historical.data.stale && !historical.isError))
   const busy = discovery.isFetching || historical.isFetching

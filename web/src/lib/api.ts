@@ -38,6 +38,16 @@ export async function readPublicCollectorUrl(signal?: AbortSignal) {
   return data.collector_url
 }
 
+export async function readFaviconUrl(signal?: AbortSignal) {
+  const { data } = await read(
+    "/api/v1/favicon-config",
+    z.object({ favicon_url: z.nullable(z.string()) }),
+    undefined,
+    signal,
+  )
+  return data.favicon_url
+}
+
 export async function canCreateSites(signal?: AbortSignal) {
   const response = await fetch(adminSitesPath, { cache: "no-store", redirect: "error", signal })
   if (response.status === 204) return true
@@ -144,8 +154,14 @@ export async function readBreakdowns(
   )
 }
 
-export function staleReportInterval({ state }: { state: { data?: { stale: boolean } } }) {
-  return state.data?.stale ? 5_000 : false
+export class InvalidReportRange extends Error {}
+
+export function staleReportInterval({
+  state,
+}: {
+  state: { data?: { stale: boolean }; error: Error | null }
+}) {
+  return state.data?.stale && !(state.error instanceof InvalidReportRange) ? 5_000 : false
 }
 
 // The server shares two historical query slots between stats and breakdowns.
@@ -188,7 +204,8 @@ async function read<T>(
   switch (response.status) {
     case 400: {
       const body = await response.json().catch(() => undefined)
-      throw new Error(
+      const RequestError = query?.has("from") ? InvalidReportRange : Error
+      throw new RequestError(
         typeof body?.error === "string"
           ? body.error
           : path === "/api/v1/sites"

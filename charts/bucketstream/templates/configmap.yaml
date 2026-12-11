@@ -16,6 +16,9 @@ data:
   BUCKETSTREAM_CLIENT_IP_HEADER: {{ .Values.clientIpHeader | quote }}
   BUCKETSTREAM_BIND: "0.0.0.0:8080"
   BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"
+  {{- with .Values.dashboard.faviconUrl }}
+  BUCKETSTREAM_FAVICON_URL: {{ . | quote }}
+  {{- end }}
   {{- with .Values.collector.publicUrl }}
   BUCKETSTREAM_PUBLIC_COLLECTOR_URL: {{ . | quote }}
   {{- end }}

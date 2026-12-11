@@ -5,7 +5,7 @@
 Register your site's hostname in the site manifest or use **Add site** if you enabled site administration. Load the script from your collector and set `data-domain` to a hostname registered to the site.
 
 ```html
-<script defer src="https://collect.example.com/tracker.js" data-domain="example.com"></script>
+<script defer referrerpolicy="no-referrer" src="https://collect.example.com/tracker.js" data-domain="example.com"></script>
 ```
 
 The tracker records pageviews on initial load, client-side path changes, and back/forward cache restores. Call `window.bucketstream.track("signup")` after the script loads to record a custom event. The script posts to its own origin's `/api/event` by default. Set `data-endpoint` to override it. Relative overrides resolve against the script URL.
@@ -22,7 +22,7 @@ In **Settings → Funnels**, choose **Add funnel**, name it, and enter two to ei
 
 The site report shows how many sessions reached each step. Drop-off at a step is the number and percentage of sessions that reached the preceding step and did not reach this one. Overall completion uses the first step as its denominator. Each session counts once per step. An event can advance one step, and unrelated activity between steps is allowed.
 
-Page steps match exact, case-sensitive pageview paths. Event steps match exact custom event names. All matching steps must occur in collector order within the selected period and the same hostname and session ID. Events without a session ID are excluded. Existing raw history can be analyzed immediately. If the range includes rolled-up activity, select a more recent range to see a complete funnel.
+Page steps match exact, case-sensitive pageview paths. Bucketstream applies the collector’s URL normalization before matching. For example, `/café` matches `/caf%C3%A9`. Saved paths must fit the 2,048-byte limit after encoding. Event steps match exact custom event names. All matching steps must occur in collector order within the selected period and the same hostname and session ID. Events without a session ID are excluded. Existing raw history can be analyzed immediately. If the range includes rolled-up activity, select a more recent range to see a complete funnel.
 
 Funnel reports evaluate up to 250,000 matching session-linked events and four million event-by-funnel comparisons per request. Above either limit the report asks for a shorter period or a single domain. Other breakdowns remain available. API clients that only need rankings can use `include_funnels=false` on the breakdowns request.
 
@@ -34,7 +34,10 @@ Funnel reports evaluate up to 250,000 matching session-linked events and four mi
 | Collector | `POST /api/event` | Record a pageview or custom event. |
 | Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether ingestion is open. |
 | Dashboard | `GET /api/v1/sites` | List configured sites and hostnames in manifest order. |
+| Dashboard | `GET /api/v1/tracking-setup` | Public collector URL for the installation snippet, if configured. |
+| Dashboard | `GET /api/v1/overview` | Return site identities and traffic reports together for all websites. |
 | Dashboard | `GET /api/v1/sites/{site}/realtime` | Last five minutes of event and pageview counts. |
+| Dashboard | `GET /api/v1/sites/{site}/dashboard` | Stats and breakdowns from the same reporting snapshot. |
 | Dashboard | `GET /api/v1/sites/{site}/stats` | Totals, time series, per-host counts, and visit metrics. |
 | Dashboard | `GET /api/v1/sites/{site}/breakdowns` | Rankings by acquisition, page, geography, technology, and custom event. |
 | Dashboard | `GET /api/admin/sites` | Check whether site creation is enabled and available. |
@@ -62,7 +65,7 @@ API clients can also supply `referrer`, UUIDs in `session_id` and `visitor_id`, 
 
 ### Read reports
 
-The three site report routes accept an optional `host` filter. Historical reports require `from` (inclusive) and `to` (exclusive), as UTC dates or whole-second RFC 3339 timestamps. The default `interval=day` supports up to 366 days. Use `interval=hour` for up to 31 days. Reports use server receipt time and the time series includes empty buckets.
+The site report routes accept an optional `host` filter. The all-sites overview always includes all configured hosts. Historical reports require `from` (inclusive) and `to` (exclusive), as UTC dates or whole-second RFC 3339 timestamps. The default `interval=day` supports up to 366 days. Use `interval=hour` for up to 31 days. Reports use server receipt time and the time series includes empty buckets.
 
 ```sh
 from="$(date -u +%F)"
@@ -70,9 +73,9 @@ to="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
 curl -fsS "http://127.0.0.1:8081/api/v1/sites/example.com/stats?from=$from&to=$to&interval=hour&host=example.com"
 ```
 
-The website dashboard starts stats and Top Pages first. It batches the remaining default panels and requests other breakdown dimensions when their tabs open. For scoped reads, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from daily summaries plus uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response still includes visitor rankings. Scoped reads omit funnels unless explicitly requested.
+The website dashboard fetches stats and breakdowns together from `/api/v1/sites/{site}/dashboard` so that they share a snapshot. For scoped reads of the breakdowns API, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from daily summaries plus uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response still includes visitor rankings. Scoped reads omit funnels unless explicitly requested.
 
-Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. Reads of an expired cached report return the last result with a `STALE` header while one refresh tries to run in the background. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
+Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. For the next 30 seconds, reads return the last result with a `STALE` header while one refresh tries to run in the background. After 60 seconds, readers wait for a fresh result. If a rollup makes the range invalid, the failed refresh clears the cached result immediately. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
 
 Visitors and visits count distinct stored visitor and session IDs per hostname. With default tracking, the same browser can contribute again on another host or UTC day. Views per visit divides session-linked pageviews (`session_pageviews` in the stats response) by visits. The overview combines these numerators across sites and shows unavailable metrics when any contributing site lacks coverage. A bounce is a session with one pageview and zero custom events. Visit duration uses the time between the first and last event in the selected range. Ratios and duration are null when there are zero visits.
 
@@ -85,6 +88,10 @@ When a range includes rolled-up data for the selected site and hosts, both histo
 ### Visitor data and attribution
 
 The default tracker uses no cookies or browser storage. The opt-in `data-visitors` attribute stores a persistent random visitor ID in local storage. The tracker strips query strings and fragments from the page URL, sends UTM fields separately, and reduces the referrer to its origin.
+
+Event requests omit the HTTP `Referer` header. For existing installs, add `referrerpolicy="no-referrer"` to the script tag shown above to keep the browser from sending the page URL when it loads the tracker itself.
+
+When the tracker or API supplies a visitor ID without a session ID, Bucketstream groups visits by that visitor ID, site, hostname and UTC day. Different visitor IDs remain separate even when they share a network and browser type.
 
 By default, Bucketstream derives a visitor ID from the hostname, client IP, and user agent using HMAC-SHA-256 and a random key that rotates daily in UTC. The active key persists across same-day restarts in `visitor-key` under the data directory. Keep that file out of long-lived backups to preserve the rotation window. Bucketstream uses raw IP and user agent in memory. It stores the derived IDs, location, and browser, operating system, and device categories. Inferred visits end after 30 minutes of inactivity, when campaign tags change, or at UTC rollover.
 
@@ -114,9 +121,13 @@ Referrer counts and coverage survive future daily rollups. Historical rollups th
 predate this feature retain their original counts and contribute to total coverage
 without claiming to contain referrer details.
 
-Favicons are requested directly by the frontend from DuckDuckGo's public favicon
-service, using the API-provided `icon_host`. No custom favicon proxy or backend
-image fetching is involved. Unavailable icons fall back to a bundled globe.
+For source and referrer rows, the dashboard fetches icons directly from DuckDuckGo
+for public hosts in Bucketstream's bundled provider registry. Configured sites
+and unrecognized source and referrer hosts use a local globe. The icon provider
+sees the requested provider hostname and the dashboard viewer's IP address.
+Set `BUCKETSTREAM_FAVICON_URL=off` to disable remote favicon requests, or set a
+custom HTTPS template such as `https://www.google.com/s2/favicons?domain={{domain}}`.
+In Helm, use `dashboard.faviconUrl: "off"` or set the template there.
 Device/channel icons and the Google source logo remain bundled with the dashboard.
 
 Deployment requires no historical data rewrite. Referrer coverage begins as events

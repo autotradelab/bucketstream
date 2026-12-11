@@ -165,7 +165,7 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
     let telemetry = state
         .telemetry
         .collect(body.telemetry, &body.url, request, &sites, site);
-    let deduce_visitor = telemetry.session_id.is_none() || telemetry.visitor_id.is_none();
+    let deduce_visitor = telemetry.visitor_id.is_none();
     let daily_visitor = match (
         deduce_visitor
             .then(|| state.telemetry.client_ip(request))

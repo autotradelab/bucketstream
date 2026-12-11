@@ -10,6 +10,8 @@ export async function sendEvent(
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify(payload),
       keepalive: true,
+      // Omit the page URL from the HTTP Referer, even for same-origin collectors.
+      referrer: "",
       // The collector does not need cookies, including on same-origin installs.
       credentials: "omit",
     })

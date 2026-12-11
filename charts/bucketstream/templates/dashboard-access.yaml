@@ -1,4 +1,12 @@
 {{- if .Values.dashboard.access.enabled }}
+{{- $ingress := .Values.dashboard.ingress }}
+{{- $traefikClass := required "dashboard.access.traefikIngressClass is required" .Values.dashboard.access.traefikIngressClass }}
+{{- if or (not $ingress.enabled) (ne $ingress.className $traefikClass) }}
+{{- fail "dashboard.access.enabled requires dashboard ingress with className matching dashboard.access.traefikIngressClass" }}
+{{- end }}
+{{- if hasKey ($ingress.annotations | default dict) "kubernetes.io/ingress.class" }}
+{{- fail "use dashboard.ingress.className without the legacy ingress class annotation when dashboard access is enabled" }}
+{{- end }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

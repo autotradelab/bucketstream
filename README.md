@@ -171,6 +171,7 @@ services:
       BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
       # Allow dashboard users to add sites and edit goals and funnels.
       BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      BUCKETSTREAM_FAVICON_URL: ${BUCKETSTREAM_FAVICON_URL:-}
       # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
       BUCKETSTREAM_TRUSTED_PROXIES:
       BUCKETSTREAM_CLIENT_IP_HEADER: ${BUCKETSTREAM_CLIENT_IP_HEADER:-x-real-ip}
@@ -308,6 +309,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_REPORT_AUTH` | Required, must be `off` | Acknowledge that dashboard routes rely on your access gateway for authentication. |
 | `BUCKETSTREAM_DASHBOARD_DIR` | `web/dist` if built | Directory containing the dashboard’s `index.html`. The image uses `/opt/bucketstream/dashboard`. |
 | `BUCKETSTREAM_PUBLIC_COLLECTOR_URL` | Unset | Public HTTP(S) origin, such as `https://collect.example.com`, to prefill the installation settings. Use `collector.publicUrl` in Helm. |
+| `BUCKETSTREAM_FAVICON_URL` | DuckDuckGo | Set to `off` to disable remote dashboard favicons, or use an HTTPS provider URL with a `{{domain}}` placeholder. Use `dashboard.faviconUrl` in Helm. |
 | `BUCKETSTREAM_AUTO_SETUP` | `false` | Create the site manifest if the object is missing. The bucket must already exist. |
 | `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` | Unset | JSON array of hostnames, such as `["example.com","app.example.com"]`, for auto-setup when the object is missing. |
 | `BUCKETSTREAM_BOOTSTRAP_SITES_FILE` | Unset | Path to a JSON file containing the same hostname array. Takes precedence over the inline value and is read only when auto-setup needs to create the object. |

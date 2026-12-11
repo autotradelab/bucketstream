@@ -16,6 +16,8 @@ export AWS_DEFAULT_REGION=us-east-1 AWS_EC2_METADATA_DISABLED=true
 unset AWS_SESSION_TOKEN AWS_PROFILE BUCKETSTREAM_S3_URL_STYLE BUCKETSTREAM_TRUST_PROXY_HEADERS BUCKETSTREAM_CLIENT_IP_HEADER
 unset BUCKETSTREAM_AUTO_SETUP BUCKETSTREAM_BOOTSTRAP_SITES_JSON BUCKETSTREAM_BOOTSTRAP_SITES_FILE
 unset BUCKETSTREAM_SITE_ADMIN BUCKETSTREAM_SHUTDOWN_SECONDS BUCKETSTREAM_DASHBOARD_DIR
+unset BUCKETSTREAM_DUCKLAKE_CHECKPOINTS BUCKETSTREAM_TRUSTED_PROXIES BUCKETSTREAM_IGNORE_IPS
+unset BUCKETSTREAM_METRICS_ENABLED BUCKETSTREAM_RETENTION_DAYS BUCKETSTREAM_HISTORY_RETENTION_DAYS
 export RUSTFS_PORT="${RUSTFS_PORT:-19000}"
 export BUCKETSTREAM_S3_ENDPOINT="http://127.0.0.1:$RUSTFS_PORT"
 export BUCKETSTREAM_S3_URI=s3://bucketstream/proof/
@@ -23,7 +25,7 @@ export BUCKETSTREAM_SITES_S3_URI=s3://bucketstream/config/sites.json
 export BUCKETSTREAM_REPORT_AUTH=off
 export BUCKETSTREAM_DATA_DIR="$scratch/data"
 export BUCKETSTREAM_BIND="127.0.0.1:${BUCKETSTREAM_PROOF_PORT:-18080}"
-export BUCKETSTREAM_DASHBOARD_BIND="0.0.0.0:$(( ${BUCKETSTREAM_PROOF_PORT:-18080} + 1 ))"
+export BUCKETSTREAM_DASHBOARD_BIND="127.0.0.1:$(( ${BUCKETSTREAM_PROOF_PORT:-18080} + 1 ))"
 base="http://$BUCKETSTREAM_BIND"
 dashboard="http://127.0.0.1:$(( ${BUCKETSTREAM_PROOF_PORT:-18080} + 1 ))"
 race_bind="127.0.0.1:$(( ${BUCKETSTREAM_PROOF_PORT:-18080} + 2 ))"
@@ -37,7 +39,7 @@ race_pid=""
 rustfs_paused=false
 
 compose() { docker compose --project-name "$project" "$@"; }
-s3() { AWS_PAGER= aws --output json --endpoint-url "$BUCKETSTREAM_S3_ENDPOINT" s3api "$@"; }
+s3() { AWS_PAGER='' aws --output json --endpoint-url "$BUCKETSTREAM_S3_ENDPOINT" s3api "$@"; }
 cleanup() {
   local status=$?
   if "$rustfs_paused"; then compose unpause rustfs >/dev/null 2>&1 || true; fi
@@ -122,16 +124,19 @@ expect_start_failure 'invalid bootstrap sites' \
   BUCKETSTREAM_AUTO_SETUP=true BUCKETSTREAM_BOOTSTRAP_SITES_JSON='{'
 expect_start_failure 'read the S3 site manifest' AWS_ACCESS_KEY_ID=bucketstream-wrong \
   BUCKETSTREAM_AUTO_SETUP=true BUCKETSTREAM_BOOTSTRAP_SITES_JSON="$(cat sites.example.json)"
-printf '[]\n' >"$scratch/invalid.json"
+printf '[{"id":"one","host":"example.com"},{"id":"two","host":"www.example.com"}]\n' >"$scratch/invalid.json"
 s3 put-object --bucket bucketstream --key config/invalid.json --body "$scratch/invalid.json" >/dev/null
-expect_start_failure 'configure at least one site' \
+expect_start_failure 'host example.com is configured more than once' \
   BUCKETSTREAM_SITES_S3_URI=s3://bucketstream/config/invalid.json \
   BUCKETSTREAM_AUTO_SETUP=true BUCKETSTREAM_BOOTSTRAP_SITES_JSON="$(cat sites.example.json)"
 
 export BUCKETSTREAM_AUTO_SETUP=true
-export BUCKETSTREAM_BOOTSTRAP_SITES_JSON="$(cat sites.example.json)"
+BUCKETSTREAM_BOOTSTRAP_SITES_JSON="$(cat sites.example.json)"
+export BUCKETSTREAM_BOOTSTRAP_SITES_JSON
 jq -c '.[0] = "race-winner.example"' sites.example.json >"$scratch/race-sites.json"
-BUCKETSTREAM_BIND="$race_bind" BUCKETSTREAM_DASHBOARD_BIND="$race_dashboard_bind" \
+# Race only the site registry. Checkpoints require a single writer per archive.
+BUCKETSTREAM_S3_URI=s3://bucketstream/racer/ \
+  BUCKETSTREAM_BIND="$race_bind" BUCKETSTREAM_DASHBOARD_BIND="$race_dashboard_bind" \
   BUCKETSTREAM_DATA_DIR="$scratch/racer" BUCKETSTREAM_FLUSH_SECONDS=3600 \
   BUCKETSTREAM_BOOTSTRAP_SITES_FILE="$scratch/race-sites.json" \
   "$binary" >"$scratch/startup.log" 2>&1 &
@@ -186,12 +191,14 @@ curl -fsS -D "$scratch/collector.headers" -H 'Origin: https://www.example.com' \
 tr -d '\r' <"$scratch/collector.headers" | grep -ix 'access-control-allow-origin: https://www.example.com'
 realtime | jq -e '.events == 1 and .pageviews == 1 and
   .hosts == [{"host":"example.com","events":1,"pageviews":1}]'
-s3 list-objects-v2 --bucket bucketstream --prefix proof/ | jq -e '(.Contents // []) | length == 0'
+s3 list-objects-v2 --bucket bucketstream --prefix proof/ | jq -e '
+  any(.Contents[]?; .Key == "proof/_bucketstream/catalog-v1/latest.json") and
+  all(.Contents[]?; .Key | endswith(".parquet") | not)'
 test "$(sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" 'PRAGMA journal_mode')" = wal
 sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" ".backup '$scratch/before-flush.sqlite'"
 stats | one_pageview
 cache_status MISS
-echo "Verified one live event while the S3 archive is empty."
+echo "Verified one live event before the first Parquet upload, with the initial checkpoint in S3."
 
 crash
 start 3
@@ -216,10 +223,14 @@ wait_for pending_reclaimed
 realtime | jq -e '.events == 1 and .pageviews == 1'
 
 crash
+# A pre-journal release has an existing DuckLake catalog and a matching S3
+# backup. The first upgraded start should derive the same lineage.
+mv "$BUCKETSTREAM_DATA_DIR/catalog-checkpoint.json" "$scratch/pre-upgrade-lineage.json"
 # Simulate a crash after DuckLake's commit but before SQLite reclaimed the batch.
 sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" ".restore '$scratch/before-flush.sqlite'"
 test "$(sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" 'SELECT count(*) FROM pending')" = 1
 start 3600
+diff -u "$scratch/pre-upgrade-lineage.json" "$BUCKETSTREAM_DATA_DIR/catalog-checkpoint.json"
 stats '&refresh=true' | one_pageview
 test "$(sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" 'SELECT count(*) FROM pending')" = 1
 echo "Verified historical stats count one row while the same event exists in both stores."
@@ -233,7 +244,7 @@ wait_for pending_reclaimed
 parquet_visible
 
 # Read the actual RustFS object through DuckDB, independent of the live counter.
-key="$(jq -er '[.Contents[] | select(.Key | endswith(".parquet")) | .Key] | if length == 1 then .[0] else error("expected exactly one Parquet object") end' "$scratch/objects.json")"
+key="$(jq -er '[.Contents[] | .Key | select(contains("/events/") and endswith(".parquet"))] | if length == 1 then .[0] else error("expected exactly one events Parquet object") end' "$scratch/objects.json")"
 s3 get-object --bucket bucketstream --key "$key" "$scratch/events.parquet" >/dev/null
 duckdb -csv -c "SELECT count(*) AS total, count_if(event_id = '$event_id'::UUID AND site = 'example-site' AND host = 'example.com' AND path = '/pricing') AS matching FROM read_parquet('$scratch/events.parquet');" |
   tr -d '\r' | diff -u <(printf 'total,matching\n1,1\n') -
@@ -402,3 +413,26 @@ start 3600
 curl -fsS "$new_stats" | jq -e '.events == 2 and .pageviews == 2'
 shutdown_and_wait
 echo "Verified shutdown rejects new events, retains pending rows when S3 stalls, and recovers exactly once on the same volume."
+
+# Rebuild on a fresh disk, then reject an old volume after the replacement
+# publishes a new head. Both starts use the default checkpoint settings.
+mv "$BUCKETSTREAM_DATA_DIR" "$scratch/old-volume"
+start 3600
+curl -fsS "$new_stats" | jq -e '.events == 2 and .pageviews == 2'
+realtime "$dashboard/api/v1/sites/new.example/realtime" | jq -e '.events == 2 and .pageviews == 2'
+track "$sample_recovery" | jq -e '.duplicate == true'
+track '{"domain":"new.example","name":"pageview","url":"https://new.example/restored"}' | jq -e '.duplicate == false'
+shutdown_and_wait
+expect_start_failure 'S3 checkpoint diverged' BUCKETSTREAM_DATA_DIR="$scratch/old-volume"
+start 3600
+curl -fsS "$new_stats" | jq -e '.events == 3 and .pageviews == 3'
+shutdown_and_wait
+echo "Verified fresh-disk recovery, retry identity, and refusal to reuse a superseded volume."
+
+# Simulate a pre-journal version on a volume whose catalog matches S3.
+journal="$BUCKETSTREAM_DATA_DIR/catalog-checkpoint.json"
+mv "$journal" "$scratch/published-journal.json"
+start 3600
+cmp "$journal" "$scratch/published-journal.json"
+shutdown_and_wait
+echo "Verified legacy catalog adoption preserves the published checkpoint."
