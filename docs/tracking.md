@@ -10,6 +10,10 @@ Register your site's hostname in the site manifest or use **Add site** if you en
 
 The tracker records pageviews on initial load, client-side path changes, and back/forward cache restores. Call `window.bucketstream.track("signup")` after the script loads to record a custom event. The script posts to its own origin's `/api/event` by default. Set `data-endpoint` to override it. Relative overrides resolve against the script URL.
 
+The tracker captures each route immediately and normally waits for the collector's response before sending the next event from that page. It allows up to 64 outstanding events, skips queued events older than 45 seconds, and times out each request after 15 seconds. After a network failure, timeout, or HTTP 503, it retries once with the same event ID while the event is still fresh. It waits one second by default, honors a visible `Retry-After` delay of up to five seconds, and skips longer delays.
+
+The `track()` promise resolves to the final response, or to `undefined` on overflow, expiry before sending, or network failure. When the page leaves (`pagehide`), queued requests start immediately with `keepalive` and retries stop. Delivery and ordering during page exit are best effort.
+
 ### Set up a custom event goal
 
 Open the site report and choose **Settings → Custom events**. Select a recently observed name or enter a new one, then choose **Add goal**. Copy its tracking call into the code that handles the successful action. For example, call `window.bucketstream.track("signup")` when registration succeeds.
@@ -32,7 +36,7 @@ Funnel reports evaluate up to 250,000 matching session-linked events and four mi
 | --- | --- | --- |
 | Collector | `GET /tracker.js` | Standalone browser tracker. |
 | Collector | `POST /api/event` | Record a pageview or custom event. |
-| Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether the collector's spool is open and has room for events. |
+| Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether the spool writer is healthy with room for pending events. After a write failure the writer probes SQLite and retries pending journal writes before restoring readiness. |
 | Dashboard | `GET /api/v1/sites` | List configured sites and hostnames in manifest order. |
 | Dashboard | `GET /api/v1/tracking-setup` | Public collector URL for the installation snippet, if configured. |
 | Dashboard | `GET /api/v1/overview` | Return site identities and traffic reports together for all websites. |
@@ -51,7 +55,9 @@ Site administration admits eight concurrent write requests across the server, in
 
 Send `domain`, `name`, and `url` in a JSON body. Use `application/json` or `text/plain`. Bucketstream stores the page path and extracts campaign fields separately. Use `pageview` as the event name for pageview reporting.
 
-Provide an `event_id` UUID and reuse it on retry. The retry window is 15 minutes from acceptance. Pending events keep their IDs until the archive write is durable. A duplicate returns `202` with `"duplicate": true`. Reusing the same ID within a site for a different host, name, or path returns `409`. Bucketstream generates an ID when you omit it. A full ingest queue or disk spool returns a retryable `503`.
+Provide an `event_id` UUID and reuse it on retry. The retry window is 15 minutes from acceptance. Pending events keep their IDs until the archive write is durable. A duplicate returns `202` with `"duplicate": true`. Reusing the same ID within a site for a different host, name, or path returns `409`. Bucketstream generates an ID when you omit it.
+
+By default, the collector acknowledges a new event only after the S3 journal write and local SQLite commit succeed. A full queue, unavailable spool or failed journal write returns a retryable `503`. A timeout or `503` can occur after SQLite recorded the event. Retry with the original ID, hostname, name and path to avoid counting the event twice.
 
 The collector allows browser requests from HTTP(S) origins whose hostname is registered for the event's site. The bare hostname and its `www` alias share the same site. The collector echoes the allowed origin, sends `Vary: Origin`, and accepts credential-free `POST` requests and preflights. Keep the incoming `Origin` header intact at your proxy. Server-to-server clients may omit it. Dashboard APIs are same-origin.
 
@@ -73,7 +79,7 @@ to="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
 curl -fsS "http://127.0.0.1:8081/api/v1/sites/example.com/stats?from=$from&to=$to&interval=hour&host=example.com"
 ```
 
-The website dashboard fetches stats and breakdowns together from `/api/v1/sites/{site}/dashboard` so that they share a snapshot. For scoped reads of the breakdowns API, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from daily summaries plus uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response still includes visitor rankings. Scoped reads omit funnels unless explicitly requested.
+The website dashboard fetches stats and breakdowns together from `/api/v1/sites/{site}/dashboard` so that they share a snapshot. For scoped reads of the breakdowns API, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from daily summaries plus uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response includes visitor rankings. Custom events count occurrences, and entry and exit pages count sessions. These three sections always return `visitors: null`. Scoped reads omit funnels unless explicitly requested.
 
 Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. For the next 30 seconds, reads return the last result with a `STALE` header while one refresh tries to run in the background. After 60 seconds, readers wait for a fresh result. If a rollup makes the range invalid, the failed refresh clears the cached result immediately. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
 

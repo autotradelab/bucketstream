@@ -110,7 +110,7 @@ fn assert_dashboard(dashboard: &Dashboard, pageviews: i64, events: i64) -> Resul
     }
     assert_eq!(
         response["sections"]["events"],
-        json!([{"label":"signup", "country":null, "count":events - pageviews, "visitors":0}])
+        json!([{"label":"signup", "country":null, "count":events - pageviews, "visitors":null}])
     );
     Ok(())
 }

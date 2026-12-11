@@ -39,7 +39,6 @@ services:
 
   bucketstream:
     build: .
-    read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
@@ -57,7 +56,8 @@ services:
       BUCKETSTREAM_S3_ENDPOINT: http://rustfs:9000
       BUCKETSTREAM_S3_URI: s3://bucketstream-poc/events/
       BUCKETSTREAM_SITES_S3_URI: s3://bucketstream-poc/config/sites.json
-      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      # The app's local files disappear with the container. RustFS keeps the journal and archive.
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"
       BUCKETSTREAM_AUTO_SETUP: "true"
       BUCKETSTREAM_BOOTSTRAP_SITES_FILE: /etc/bucketstream/sites.json
       BUCKETSTREAM_REPORT_AUTH: "off"
@@ -76,8 +76,6 @@ services:
     ports:
       - "127.0.0.1:${BUCKETSTREAM_COLLECTOR_PORT:-8080}:8080"
       - "127.0.0.1:${BUCKETSTREAM_DASHBOARD_PORT:-8081}:8081"
-    volumes:
-      - bucketstream-data:/var/lib/bucketstream
     healthcheck:
       test: ["CMD", "/usr/local/bin/bucketstream", "healthcheck"]
       start_period: 90s
@@ -92,4 +90,3 @@ configs:
 
 volumes:
   objects:
-  bucketstream-data:

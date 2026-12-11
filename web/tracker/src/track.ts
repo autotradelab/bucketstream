@@ -1,13 +1,14 @@
-import { sendEvent } from "./networking"
+import { createSender } from "./networking"
 import type { Track, TrackerConfig } from "./types"
 import { readVisitor } from "./visitor"
 
 export function createTrack(config: TrackerConfig): Track {
   const visitor = readVisitor(config)
+  const send = createSender(config.endpoint)
 
   return (name) => {
     const url = new URL(location.href)
-    return sendEvent(config.endpoint, {
+    return send({
       domain: config.domain,
       name,
       url: url.origin + url.pathname,

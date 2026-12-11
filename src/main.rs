@@ -7,6 +7,7 @@ mod funnels;
 mod ga4_sources;
 mod geography;
 mod http;
+mod ingest_journal;
 mod metrics;
 mod model;
 mod referrers;
@@ -115,9 +116,17 @@ async fn serve() -> Result<()> {
     let archived = archive::watermark(&connection)?;
     if let Some(checkpoint) = &mut checkpoint {
         checkpoint.save(&connection, archived).await?;
+        let mut db = spool::open(&spool_path)?;
+        spool::prepare_pending(&db)?;
+        checkpoint.journal.restore(&mut db, archived).await?;
     }
-    let (ingest_writer, spool_drained) =
-        spool::start(&spool_path, process_lock.clone(), archived, &connection)?;
+    let (ingest_writer, spool_drained) = spool::start(
+        &spool_path,
+        process_lock.clone(),
+        archived,
+        &connection,
+        checkpoint.as_ref().map(|c| c.journal.clone()),
+    )?;
     let (archive, archive_shutdown) = archive::start(
         data_dir,
         spool_path.clone(),
@@ -265,9 +274,13 @@ async fn serve() -> Result<()> {
     match &drained {
         Ok(Ok(())) => println!("Bucketstream shutdown archive flush completed"),
         Ok(Err(error)) => {
-            eprintln!("shutdown archive flush failed; keep the PVC for recovery: {error:#}")
+            eprintln!(
+                "shutdown archive flush failed; retain local files if checkpoints are disabled: {error:#}"
+            )
         }
-        Err(_) => eprintln!("shutdown archive flush timed out; keep the PVC for recovery"),
+        Err(_) => eprintln!(
+            "shutdown archive flush timed out; retain local files if checkpoints are disabled"
+        ),
     }
     tokio::join!(http_handle.stop(true), dashboard_handle.stop(true), async {
         if let Some(handle) = metrics_handle {

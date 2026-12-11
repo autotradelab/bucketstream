@@ -62,7 +62,8 @@ counts AS (
 ),
 totals AS (
     SELECT dimension, label, country, sum(total)::BIGINT AS total,
-           CASE WHEN {with_visitors} AND NOT $7 THEN least(sum(visitors), sum(total))::BIGINT END AS visitors
+           CASE WHEN {with_visitors} AND NOT $7 AND dimension NOT IN ('events', 'entry_pages', 'exit_pages')
+                THEN least(sum(visitors), sum(total))::BIGINT END AS visitors
     FROM counts WHERE {section_filter}
     GROUP BY dimension, label, country
 )

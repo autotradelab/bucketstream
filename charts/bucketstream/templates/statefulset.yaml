@@ -1,5 +1,15 @@
+{{- if not (and (kindIs "bool" .Values.persistence.ephemeral) (kindIs "bool" .Values.ducklakeCheckpoints)) }}
+{{- fail "persistence.ephemeral and ducklakeCheckpoints must be booleans" }}
+{{- end }}
 {{- if and .Values.persistence.ephemeral (not .Values.ducklakeCheckpoints) }}
 {{- fail "ephemeral data storage requires DuckLake checkpoints" }}
+{{- end }}
+{{- if .Values.persistence.ephemeral }}
+{{- range .Values.extraEnv }}
+{{- if eq .name "BUCKETSTREAM_DUCKLAKE_CHECKPOINTS" }}
+{{- fail "configure ducklakeCheckpoints directly instead of overriding it via extraEnv" }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- if le (int .Values.terminationGracePeriodSeconds) (add (int .Values.shutdownSeconds) 5 | int) }}
 {{- fail "terminationGracePeriodSeconds must exceed shutdownSeconds + 5" }}
@@ -20,9 +30,11 @@ metadata:
 spec:
   serviceName: {{ include "bucketstream.name" . }}-headless
   replicas: 1
+  {{- if not .Values.persistence.ephemeral }}
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain
     whenScaled: Retain
+  {{- end }}
   selector:
     matchLabels:
       {{- include "bucketstream.selector" . | nindent 6 }}
@@ -81,12 +93,12 @@ spec:
             - {name: metrics, containerPort: {{ .Values.metrics.port }}}
             {{- end }}
           envFrom:
-            - configMapRef:
-                name: {{ include "bucketstream.name" . }}
             {{- with .Values.s3.existingSecret }}
             - secretRef:
                 name: {{ . }}
             {{- end }}
+            - configMapRef:
+                name: {{ include "bucketstream.name" . }}
           {{- with .Values.extraEnv }}
           env: {{ toYaml . | nindent 12 }}
           {{- end }}
@@ -100,7 +112,7 @@ spec:
               readOnly: true
             {{- end }}
           startupProbe:
-            httpGet: {path: /readyz, port: collector}
+            httpGet: {path: /healthz, port: collector}
             periodSeconds: 5
             failureThreshold: 120
           readinessProbe:

@@ -32,6 +32,7 @@ import {
   readBreakdowns,
   readRealtime,
   readSites,
+  retryDashboardRead,
   type Site,
 } from "./lib/api"
 import { useBranding } from "./lib/branding"
@@ -118,7 +119,7 @@ export default function App() {
     queryFn: ({ signal }) => readSites(signal),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
-    retry: 1,
+    retry: retryDashboardRead,
   })
   const siteAdmin = useQuery({
     queryKey: ["bucketstream", "site-admin"],
@@ -164,8 +165,7 @@ export default function App() {
     queryFn: site
       ? ({ signal }) => readBreakdowns(site, range, settings ? undefined : host, signal, !settings)
       : skipToken,
-    ...reportCacheOptions,
-    retry: 1,
+    ...reportCacheOptions(range),
   })
   function selectSite(id: string) {
     const nextSite = id === ALL_SITES ? null : id

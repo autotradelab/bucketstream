@@ -1058,7 +1058,7 @@ mod tests {
                 (3,'one','example.com','/shared','pageview',86401,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s','source','Direct')),
                 (4,'one','example.com','/edge','pageview',86410,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
                 (5,'one','example.com','/outside','pageview',86500,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
-                (6,'one','example.com','/edge','signup',86430,NULL),
+                (6,'one','example.com','/edge','signup',86415,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
                 (7,'other','other.test','/private','pageview',100,NULL),
                 (9,'one','alias.test','/shared','pageview',150,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')),
                 (10,'one','alias.test','/shared','pageview',151,NULL);
@@ -1158,8 +1158,15 @@ mod tests {
                 summarized[&("pages".into(), "/shared".into())],
                 (4, Some(2))
             );
-            assert_eq!(summarized[&("entry_pages".into(), "/legacy".into())].0, 1);
-            assert_eq!(summarized[&("exit_pages".into(), "/pending".into())].0, 1);
+            for (dimension, label) in [
+                ("entry_pages", "/legacy"),
+                ("exit_pages", "/pending"),
+                ("events", "signup"),
+            ] {
+                let key = (dimension.into(), label.into());
+                assert_eq!(summarized[&key], (1, None));
+                assert_eq!(estimated[&key], (1, None));
+            }
         }
         Ok(())
     }

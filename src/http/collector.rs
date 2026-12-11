@@ -197,7 +197,14 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
         details: None,
     };
     let (reply, accepted) = oneshot::channel();
-    let overloaded = || json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is at capacity");
+    let overloaded = || {
+        let mut response = json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is at capacity");
+        response.headers_mut().insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            header::HeaderValue::from_static("Retry-After"),
+        );
+        response
+    };
     if !state.ingest.try_send(spool::Submission {
         event,
         telemetry,

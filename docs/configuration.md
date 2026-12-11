@@ -20,7 +20,7 @@ Values below are the Rust binary's defaults. Compose and Helm provide their own 
 | `BUCKETSTREAM_DEVICE_RULES_DIR` | `vendor/device-detector/regexes` | Local Matomo detection rules; the container sets this to `/opt/bucketstream/device-detector/regexes`. |
 | `BUCKETSTREAM_S3_ENDPOINT` | Required | HTTP(S) object storage endpoint with no path or credentials, such as `http://127.0.0.1:19000`. |
 | `BUCKETSTREAM_S3_URI` | Required | Archive location, such as `s3://bucket/events/`. |
-| `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish the DuckLake catalog to S3 after archive commits and restore it on an empty data directory. Requires a dedicated archive prefix and conditional S3 writes. Set to `false` to keep the catalog on persistent local storage. In Helm, set `ducklakeCheckpoints: false`. |
+| `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Enable the S3 ingest journal and catalog checkpoints. Both Compose examples require `true`. Legacy installations with retained storage can opt out of both with `false`. Helm requires `persistence.ephemeral: false` for `ducklakeCheckpoints: false`. |
 | `BUCKETSTREAM_S3_URL_STYLE` | `path` | Use `path` for path-style addressing or `vhost` for virtual-hosted addressing. |
 | `BUCKETSTREAM_SITES_S3_URI` | Required | Private site manifest, such as `s3://bucket/config/sites.json`. The object must sit outside the archive prefix. |
 | `BUCKETSTREAM_AUTO_SETUP` | `false` | Create the site manifest if the object is missing. The bucket must already exist. |
@@ -49,7 +49,7 @@ The legacy `BUCKETSTREAM_GEO_PROXY_IP` and `BUCKETSTREAM_TRUST_PROXY_HEADERS` se
 
 ## S3 credentials and region
 
-The AWS SDK reads the manifest, and DuckDB uses its AWS credential chain for the archive. Use a workload role where available or inject your provider's credentials through your deployment secret store. The variables below are used by the project's deployment examples or tools. Other AWS provider-chain inputs depend on your credential setup. [AWS SDK for Rust credential providers](https://docs.aws.amazon.com/sdk-for-rust/latest/dg/credproviders.html)
+The AWS SDK manages the site manifest, ingest journal and catalog checkpoints. DuckDB uses its AWS credential chain for Parquet files. Use a workload role where available or inject your provider's credentials through your deployment secret store. The variables below are used by the project's deployment examples or tools. Other AWS provider-chain inputs depend on your credential setup. [AWS SDK for Rust credential providers](https://docs.aws.amazon.com/sdk-for-rust/latest/dg/credproviders.html)
 
 | Variable | Purpose |
 | --- | --- |
