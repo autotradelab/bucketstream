@@ -1,8 +1,9 @@
 # Install Bucketstream with Helm
 
-The chart deploys a single-replica StatefulSet, a retained 10Gi PVC, separate
+The chart deploys a single-replica StatefulSet, temporary pod storage, separate
 ClusterIP services for collector and dashboard, and optional separate ingresses.
-The container serves both the Rust API and compiled dashboard; Node is not needed.
+The default 10 GiB `emptyDir` needs no storage class. The container serves
+both the Rust API and compiled dashboard.
 No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
 
 ## Prepare
@@ -22,7 +23,8 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
 
 2. Create a private S3 bucket (or use your existing S3-compatible service).
    The chart requires an existing bucket. Scope GetObject and PutObject to the
-   archive prefix and grant DeleteObject there when retention cleanup is enabled.
+   archive prefix. Grant DeleteObject on the archive for compaction and
+   retention cleanup.
    Grant ListBucket on the bucket and GetObject on the site manifest key. Add
    PutObject on the manifest key for auto-setup or site administration.
    For Hetzner set `s3.region: fsn1`, `s3.urlStyle: vhost`, and endpoint
@@ -30,7 +32,7 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
    manifest client and DuckDB archive client. Keep the manifest bucket unversioned:
    Hetzner does not support conditional PUT on versioned buckets. The endpoint
    must support conditional writes for manifest creation/administration. Keep TLS
-   enabled for remote storage. Use a dedicated prefix and PVC per installation.
+   enabled for remote storage. Use a dedicated archive prefix per installation.
 
 3. Supply credentials through workload identity (`serviceAccount.annotations`
    or an existing `serviceAccount.name` with `create: false`) or a pre-existing
@@ -60,6 +62,9 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
    requests are denied before exposing the dashboard.
 
 ## Install
+
+For an existing PVC-backed installation, follow [Storage upgrades](#storage-upgrades)
+before running the install command.
 
 From the repository root:
 
@@ -105,9 +110,19 @@ curl -fsS https://collect.example.com/api/event \
 
 Open the protected dashboard and verify the event, then verify historical totals
 after an archive tick. During the pilot, delete the pod normally and confirm
-counts recover from the retained PVC and S3. Also exercise recovery after an S3
+counts recover from S3. Also exercise recovery after an S3
 outage before relying on the installation. Monitor pod restarts, disk use, archive
 errors, and collection 503 responses. Adjust resource limits based on actual load.
+
+Startup and liveness probes use `/healthz`. A full restored spool triggers
+an immediate archive drain while `/readyz` keeps new traffic away. Readiness
+also fails after a local write error until the writer recovers.
+The collector acknowledges SQLite commits immediately. A replacement pod
+restores the latest S3 checkpoint. Events since that checkpoint can be lost
+if the pod disappears. The default flush interval is 30 seconds, and a
+backlog or an outage can extend the loss window. The daily visitor key and active sessions stay local.
+A returning visitor can count twice that day after a pod replacement,
+and funnels can split across inferred visits.
 
 Add this once to the website's shared HTML layout:
 
@@ -128,18 +143,36 @@ view needs your application's backend authorization and site scoping.
 Set `retentionDays: 90` to opt in to daily rollups and raw event cleanup after 90 complete UTC days. Set `historyRetentionDays: 180` to additionally discard history older than 180 complete UTC days. Both values default to `0`, which disables the corresponding policy. See [Roll up older events](../../docs/deployment.md#roll-up-older-events) for report coverage and snapshot cleanup.
 
 Keep exactly one replica. Do not run a second release against the same archive
-and local state. Updates drain the old pod before starting the replacement, with
+even with separate local storage. Updates drain the old pod before starting the replacement, with
 a short collection gap. The default 35-second termination grace exceeds the
 20-second archive shutdown budget plus the five-second HTTP shutdown window.
 
-PVCs are retained on uninstall. Reinstall with the same release name and namespace
-to reuse the claim. Back up local spool/catalog consistently as well as S3; S3
-alone cannot recover acknowledged events that have not yet been archived. Exclude
-the rotating `visitor-key` from long-lived backups. Do not force-delete an old pod
-or its PVC while its process could still be running. StatefulSet volume template
-size/class changes require explicit storage administration rather than a routine
-Helm upgrade. This chart requires Kubernetes 1.32+ for the explicit stable PVC
-retention policy.
+## Storage upgrades
+
+Follow the [upgrade procedure](../../docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment)
+before detaching a PVC. Existing PVC-backed installations must explicitly
+keep their claim on the first upgrade. Retain the release name, namespace,
+claim size and storage class. For example, with the original 10 GiB default
+claim use the following values.
+
+```yaml
+persistence:
+  ephemeral: false
+  size: 10Gi
+ducklakeCheckpoints: true
+```
+
+The chart retains PVCs on uninstall. A StatefulSet's volume claim templates
+cannot be switched in place. To move to temporary storage after verifying
+the checkpoint and empty spool, keep traffic paused, stop the old writer
+and confirm its pod has terminated. Recreate the StatefulSet through Helm
+with `persistence.ephemeral: true`. Keep the old claim offline while checking
+the restored counts. Do not force-delete a pod or reuse a stale PVC.
+
+The legacy setting `ducklakeCheckpoints: false` requires
+`persistence.ephemeral: false`. It disables catalog
+publication. Preserve the SQLite spool and catalog together in that mode.
+Exclude the rotating `visitor-key` from long-lived backups.
 
 To render without deploying:
 

@@ -1,14 +1,29 @@
 import { hashKey, queryOptions, skipToken } from "@tanstack/react-query"
-import { type Range, readDashboard, readOverview, type Site, staleReportInterval } from "./api.ts"
+import {
+  type Range,
+  readDashboard,
+  readOverview,
+  retryDashboardRead,
+  type Site,
+  staleReportInterval,
+} from "./api.ts"
 import { rollingReportRefreshMs } from "./range.ts"
 
 export const sitesKey = ["bucketstream", "sites"] as const
 type OverviewReport = Awaited<ReturnType<typeof readOverview>>
 type DashboardReport = Awaited<ReturnType<typeof readDashboard>>
 
-export const reportCacheOptions = {
-  staleTime: 30_000,
-  refetchInterval: staleReportInterval,
+export function reportCacheOptions(range: Range) {
+  const daily = range.interval === "day"
+  return {
+    staleTime: 30_000,
+    retry: retryDashboardRead,
+    // The rolling hourly view already advances its query key on a timer and on focus.
+    refetchOnWindowFocus: daily,
+    refetchInterval(query: Parameters<typeof staleReportInterval>[0]) {
+      return staleReportInterval(query, daily ? rollingReportRefreshMs : false)
+    },
+  }
 }
 
 function followsRollingRange(
@@ -48,8 +63,7 @@ export function overviewQueryOptions(sites: Site[], range: Range) {
       }
       return result
     },
-    ...reportCacheOptions,
-    retry: 1,
+    ...reportCacheOptions(range),
   })
 }
 
@@ -66,7 +80,6 @@ export function dashboardQueryOptions(site: Site | undefined, range: Range, host
       ? ({ signal, client }) =>
           readDashboard(site.id, range, host, client.getQueryState(queryKey)?.isInvalidated, signal)
       : skipToken,
-    ...reportCacheOptions,
-    retry: 1,
+    ...reportCacheOptions(range),
   })
 }

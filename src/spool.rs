@@ -1,7 +1,10 @@
 use std::{
     fs::File,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -53,25 +56,34 @@ pub(crate) fn has_pending_capacity(path: &Path) -> rusqlite::Result<bool> {
     )
 }
 
-pub struct Ingest(Mutex<Option<mpsc::Sender<Submission>>>);
+pub struct Ingest {
+    sender: Mutex<Option<mpsc::Sender<Submission>>>,
+    writable: Arc<AtomicBool>,
+    writer: thread::Thread,
+}
 
 impl Ingest {
     pub fn is_open(&self) -> bool {
-        self.0
+        self.sender
             .lock()
             .is_ok_and(|sender| sender.as_ref().is_some_and(|sender| !sender.is_closed()))
     }
 
+    pub fn is_writable(&self) -> bool {
+        self.writable.load(Ordering::Acquire) && self.is_open()
+    }
+
     /// Closes admission and releases the sender even after a poisoned lock, allowing the writer to drain.
     pub fn close(&self) {
-        self.0
+        self.sender
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
+        self.writer.unpark();
     }
 
     pub fn queued(&self) -> usize {
-        self.0
+        self.sender
             .lock()
             .ok()
             .and_then(|sender| {
@@ -83,7 +95,11 @@ impl Ingest {
     }
 
     pub fn try_send(&self, submission: Submission) -> bool {
-        let Ok(sender) = self.0.lock() else {
+        if !self.writable.load(Ordering::Acquire) {
+            crate::metrics::ingest("unavailable");
+            return false;
+        }
+        let Ok(sender) = self.sender.lock() else {
             crate::metrics::ingest("unavailable");
             return false;
         };
@@ -105,6 +121,38 @@ impl Ingest {
     }
 }
 
+const PENDING_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS pending (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id BLOB NOT NULL,
+        site TEXT NOT NULL, host TEXT NOT NULL, name TEXT NOT NULL,
+        path TEXT NOT NULL, received_second INTEGER NOT NULL, details TEXT
+    ) STRICT;";
+
+fn ensure_pending_index(db: &Connection) -> rusqlite::Result<()> {
+    // seq aliases SQLite's rowid, so each site's index entries are ordered by seq.
+    // An upgrade must still be able to drain a full spool using the original scan.
+    match db.execute_batch("CREATE INDEX IF NOT EXISTS pending_site ON pending(site)") {
+        Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => {
+            eprintln!("no space for pending_site index; retrying on next startup");
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn prepare_pending(db: &Connection) -> Result<()> {
+    db.execute_batch(PENDING_SCHEMA)?;
+    let has_details: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending') WHERE name = 'details')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_details {
+        db.execute_batch("ALTER TABLE pending ADD COLUMN details TEXT;")?;
+    }
+    Ok(())
+}
+
 pub fn start(
     path: &Path,
     process_lock: Arc<File>,
@@ -118,13 +166,9 @@ pub fn start(
         [],
         |row| row.get(0),
     )?;
+    prepare_pending(&db)?;
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS pending (
-            seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id BLOB NOT NULL,
-            site TEXT NOT NULL, host TEXT NOT NULL, name TEXT NOT NULL,
-            path TEXT NOT NULL, received_second INTEGER NOT NULL, details TEXT
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS live_counts (
+        "CREATE TABLE IF NOT EXISTS live_counts (
             site TEXT NOT NULL, host TEXT NOT NULL, received_second INTEGER NOT NULL,
             events INTEGER NOT NULL, pageviews INTEGER NOT NULL,
             PRIMARY KEY (site, host, received_second)
@@ -136,14 +180,6 @@ pub fn start(
         ) STRICT, WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS session_expiry ON active_sessions(last_seen);",
     )?;
-    let has_details: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending') WHERE name = 'details')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_details {
-        db.execute_batch("ALTER TABLE pending ADD COLUMN details TEXT;")?;
-    }
     // A replacement cache must allocate sequences beyond the restored archive.
     let needs_retry_seed = !has_retry_index || accepted_sequence(&db)?.0 < archived.0;
     let tx = db.transaction()?;
@@ -170,13 +206,36 @@ pub fn start(
     // Allow at most 2 GiB of SQLite pages. Reserve the rest for catalog and spill.
     let page_size: i64 = db.pragma_query_value(None, "page_size", |r| r.get(0))?;
     db.pragma_update(None, "max_page_count", (2_i64 << 30) / page_size)?;
+    ensure_pending_index(&db)?;
+    start_writer(db, process_lock)
+}
+
+fn start_writer(
+    mut db: Connection,
+    process_lock: Arc<File>,
+) -> Result<(Ingest, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel::<Submission>(INGEST_QUEUE_CAPACITY);
+    let writable = Arc::new(AtomicBool::new(true));
+    let health = Arc::clone(&writable);
     let (done, drained) = oneshot::channel();
-    thread::Builder::new()
+    let writer = thread::Builder::new()
         .name("spool-writer".into())
         .spawn(move || {
             let _process_lock = process_lock;
-            while let Some(first) = receiver.blocking_recv() {
+            loop {
+                // Finish any queued submissions before probing. No HTTP traffic is
+                // required to recover after a load balancer withdraws this writer.
+                if !writable.load(Ordering::Acquire) && receiver.is_empty() && !receiver.is_closed()
+                {
+                    thread::park_timeout(Duration::from_secs(1));
+                    if !receiver.is_closed() && probe_write(&mut db).is_ok() {
+                        writable.store(true, Ordering::Release);
+                    }
+                    continue;
+                }
+                let Some(first) = receiver.blocking_recv() else {
+                    break;
+                };
                 let mut batch = vec![first];
                 thread::sleep(SPOOL_BATCH_DELAY);
                 while batch.len() < SPOOL_COMMIT_BATCH_SIZE {
@@ -185,31 +244,33 @@ pub fn start(
                         Err(_) => break,
                     }
                 }
-                let outcomes =
-                    match crate::metrics::operation("spool_commit", || commit(&mut db, &mut batch))
-                    {
-                        Ok(outcomes) => {
-                            for outcome in &outcomes {
-                                crate::metrics::ingest(match outcome {
-                                    Outcome::Stored => "stored",
-                                    Outcome::Duplicate => "duplicate",
-                                    Outcome::Conflict => "conflict",
-                                    Outcome::Unavailable => "spool_full",
-                                });
-                            }
-                            outcomes
+                let outcomes = match crate::metrics::operation("spool_commit", || -> Result<_> {
+                    anyhow::ensure!(writable.load(Ordering::Acquire), "writer unavailable");
+                    Ok(commit(&mut db, &mut batch)?)
+                }) {
+                    Ok(outcomes) => {
+                        for outcome in &outcomes {
+                            crate::metrics::ingest(match outcome {
+                                Outcome::Stored => "stored",
+                                Outcome::Duplicate => "duplicate",
+                                Outcome::Conflict => "conflict",
+                                Outcome::Unavailable => "spool_full",
+                            });
                         }
-                        Err(error) => {
-                            eprintln!("spool commit failed: {error}");
-                            batch
-                                .iter()
-                                .map(|_| {
-                                    crate::metrics::ingest("commit_error");
-                                    Outcome::Unavailable
-                                })
-                                .collect()
-                        }
-                    };
+                        outcomes
+                    }
+                    Err(error) => {
+                        writable.store(false, Ordering::Release);
+                        eprintln!("spool commit failed: {error}");
+                        batch
+                            .iter()
+                            .map(|_| {
+                                crate::metrics::ingest("commit_error");
+                                Outcome::Unavailable
+                            })
+                            .collect()
+                    }
+                };
                 for (request, outcome) in batch.into_iter().zip(outcomes) {
                     let _ = request.reply.send(outcome);
                 }
@@ -217,7 +278,31 @@ pub fn start(
             drop(db);
             let _ = done.send(());
         })?;
-    Ok((Ingest(Mutex::new(Some(sender))), drained))
+    Ok((
+        Ingest {
+            sender: Mutex::new(Some(sender)),
+            writable: health,
+            writer: writer.thread().clone(),
+        },
+        drained,
+    ))
+}
+
+// Use the writer's actual SQLite page limit and commit through the same WAL.
+// Explicit sequence zero never advances AUTOINCREMENT. Neither readers nor
+// crash recovery can see the temporary row outside this transaction.
+fn probe_write(db: &mut Connection) -> rusqlite::Result<()> {
+    // Avoid holding up shutdown behind another SQLite writer during recovery.
+    db.busy_timeout(Duration::from_millis(100))?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    prune_expired(&tx, UnixSecond::now().0)?;
+    tx.execute_batch(
+        "INSERT INTO pending (seq, event_id, site, host, name, path, received_second)
+         VALUES (0, X'', '', '', '', hex(zeroblob(2048)), 0);
+         DELETE FROM pending WHERE seq = 0;",
+    )?;
+    tx.commit()?;
+    db.busy_timeout(SQLITE_BUSY_TIMEOUT)
 }
 
 fn fingerprint(host: &str, name: &str, path: &str) -> [u8; 32] {
@@ -334,10 +419,22 @@ fn prune_retry_index(db: &Connection, now: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+fn prune_expired(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
+    prune_retry_index(tx, now)?;
+    tx.execute(
+        "DELETE FROM live_counts WHERE received_second <= ?1",
+        [now - REALTIME_WINDOW_SECONDS],
+    )?;
+    tx.execute(
+        "DELETE FROM active_sessions WHERE last_seen <= ?1",
+        [now - SESSION_IDLE_SECONDS],
+    )?;
+    Ok(())
+}
+
 fn commit(db: &mut Connection, batch: &mut [Submission]) -> rusqlite::Result<Vec<Outcome>> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let now = UnixSecond::now().0;
-    prune_retry_index(&tx, now)?;
+    prune_expired(&tx, UnixSecond::now().0)?;
     let mut pending = tx.query_row("SELECT count(*) FROM pending", [], |row| {
         row.get::<_, i64>(0)
     })?;
@@ -349,14 +446,6 @@ fn commit(db: &mut Connection, batch: &mut [Submission]) -> rusqlite::Result<Vec
         }
         outcomes.push(outcome);
     }
-    tx.execute(
-        "DELETE FROM live_counts WHERE received_second <= ?1",
-        [now - REALTIME_WINDOW_SECONDS],
-    )?;
-    tx.execute(
-        "DELETE FROM active_sessions WHERE last_seen <= ?1",
-        [now - SESSION_IDLE_SECONDS],
-    )?;
     tx.commit()?;
     Ok(outcomes)
 }
@@ -583,12 +672,198 @@ mod tests {
     use serde_json::{Value, json};
     use url::Url;
 
+    fn empty_archive() -> Result<duckdb::Connection> {
+        let archive = duckdb::Connection::open_in_memory()?;
+        archive.execute_batch(
+            "CREATE SCHEMA archive;
+             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT,
+                                          name VARCHAR, event_id UUID, path VARCHAR);",
+        )?;
+        Ok(archive)
+    }
+
+    fn test_pageview(now: UnixSecond) -> Result<(Submission, oneshot::Receiver<Outcome>)> {
+        let sites = Sites::from_bootstrap(br#"["example.com"]"#)?;
+        let site = &sites.ordered()[0];
+        let (reply, result) = oneshot::channel();
+        static COLLECTOR: std::sync::OnceLock<Collector> = std::sync::OnceLock::new();
+        let telemetry = COLLECTOR
+            .get_or_init(|| {
+                Collector::load(crate::client_ip::ProxyConfig::default(), false, None, None)
+                    .unwrap()
+            })
+            .collect(
+                Input::default(),
+                &Url::parse("https://example.com/")?,
+                &TestRequest::default().to_http_request(),
+                &sites,
+                &site.id,
+            );
+        Ok((
+            Submission {
+                event: Event {
+                    id: EventId(Uuid::new_v4()),
+                    site: site.id.clone(),
+                    host: site.host.clone(),
+                    name: EventName::try_from("pageview".to_owned())?,
+                    path: "/".to_owned(),
+                    received: now,
+                    details: None,
+                },
+                telemetry,
+                daily_visitor: None,
+                reply,
+            },
+            result,
+        ))
+    }
+
+    #[test]
+    fn writer_recovers_from_sqlite_full_without_incoming_traffic() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("spool-full-{}.sqlite", Uuid::new_v4()));
+        let local = open(&path)?;
+        local.pragma_update(None, "page_size", 1024)?;
+        local.execute_batch("CREATE TABLE filler (data BLOB)")?;
+        let lock = Arc::new(File::open(&path)?);
+        let (ingest, drained) = start(&path, lock.clone(), Sequence(0), &empty_archive()?)?;
+        ingest.close();
+        drained.blocking_recv()?;
+        let db = open(&path)?;
+        db.execute_batch("INSERT INTO filler VALUES (zeroblob(131072))")?;
+        let pages: i64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+        db.pragma_update(None, "max_page_count", pages)?;
+        let (mut request, answer) = test_pageview(UnixSecond::now())?;
+        request.event.path = "/".repeat(2048);
+        let (writer, drained) = start_writer(db, lock)?;
+        assert!(writer.is_writable());
+        assert!(writer.try_send(request));
+        assert!(matches!(answer.blocking_recv()?, Outcome::Unavailable));
+        assert!(has_pending_capacity(&path)?);
+        assert!(!writer.is_writable());
+        local.execute_batch("DROP TABLE filler")?;
+        for _ in 0..100 {
+            if writer.is_writable() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(writer.is_writable());
+        assert_eq!(accepted_sequence(&local)?, Sequence(0));
+        assert!(batch(&local, 10, Sequence(10))?.is_empty());
+        let (request, answer) = test_pageview(UnixSecond::now())?;
+        assert!(writer.try_send(request));
+        assert!(matches!(answer.blocking_recv()?, Outcome::Stored));
+        writer.close();
+        drained.blocking_recv()?;
+        assert_eq!(accepted_sequence(&local)?, Sequence(1));
+        drop(local);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn retained_volume_keeps_daily_visitor_and_session_across_restarts() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("spool-restart-{}", Uuid::new_v4()));
+        let now = UnixSecond::now();
+        let archive = empty_archive()?;
+        let visit = |volume: &str, through: Sequence| -> Result<Value> {
+            let directory = root.join(volume);
+            std::fs::create_dir_all(&directory)?;
+            let path = directory.join("spool.sqlite");
+            let lock = Arc::new(File::create(directory.join("lock"))?);
+            let (ingest, drained) = start(&path, lock, through, &archive)?;
+            let (mut request, answer) = test_pageview(now)?;
+            request.daily_visitor = crate::visitor::DailyKey::load(&directory, now)?.identify(
+                now,
+                &request.event.host,
+                "192.0.2.1".parse()?,
+                b"browser",
+            )?;
+            assert!(ingest.try_send(request));
+            assert!(matches!(answer.blocking_recv()?, Outcome::Stored));
+            ingest.close();
+            drained.blocking_recv()?;
+            let db = open(&path)?;
+            let details: String =
+                db.query_row("SELECT details FROM pending", [], |row| row.get(0))?;
+            reclaim(&db, accepted_sequence(&db)?)?;
+            Ok(serde_json::from_str(&details)?)
+        };
+        let first = visit("retained", Sequence(0))?;
+        archive.execute("INSERT INTO archive.events VALUES (1,'example.com','example.com',?,'pageview',uuid(),'/')", [now.0])?;
+        let same = visit("retained", Sequence(1))?;
+        let fresh = visit("fresh", Sequence(1))?;
+        for key in ["visitor_id", "session_id"] {
+            assert!(!first[key].is_null());
+            assert_eq!(first[key], same[key]);
+            assert_ne!(first[key], fresh[key]);
+        }
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn optional_pending_index_does_not_block_recovery_when_full() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(PENDING_SCHEMA)?;
+        db.execute_batch(
+            "INSERT INTO pending VALUES (1, X'', 'site', 'host', 'name', '/', 1, NULL)",
+        )?;
+        let pages: i64 = db.pragma_query_value(None, "page_count", |r| r.get(0))?;
+        db.pragma_update(None, "max_page_count", pages)?;
+        ensure_pending_index(&db)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM pragma_index_list('pending')",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            0
+        );
+        reclaim(&db, Sequence(1))?;
+        db.pragma_update(None, "max_page_count", pages + 1)?;
+        ensure_pending_index(&db)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM pragma_index_list('pending')",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn overview_tail_reads_seek_by_site_and_sequence() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(PENDING_SCHEMA)?;
+        ensure_pending_index(&db)?;
+        let plan = db.query_row(
+            &format!(
+                "EXPLAIN QUERY PLAN SELECT host, received_second, name, details {}",
+                crate::reporting::PENDING_FILTER
+            ),
+            params!["one", r#"["example.com"]"#, 0, 86400, 10, 20],
+            |row| row.get::<_, String>(3),
+        )?;
+        assert!(
+            plan.contains("pending_site (site=? AND rowid>? AND rowid<?)"),
+            "{plan}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn poisoned_admission_fails_closed_and_still_releases_writer() {
         let (sender, mut receiver) = mpsc::channel::<Submission>(1);
-        let ingest = Ingest(Mutex::new(Some(sender)));
+        let ingest = Ingest {
+            sender: Mutex::new(Some(sender)),
+            writable: Arc::new(AtomicBool::new(true)),
+            writer: thread::current(),
+        };
         let _ = std::panic::catch_unwind(|| {
-            let _guard = ingest.0.lock().unwrap();
+            let _guard = ingest.sender.lock().unwrap();
             panic!("simulate a panic during admission");
         });
         assert!(!ingest.is_open());

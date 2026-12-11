@@ -18,6 +18,10 @@ services:
       service: bucketstream
     build:
       context: ..
+    # Only the benchmark runner needs direct read access to the live SQLite spool.
+    read_only: true
+    volumes:
+      - bucketstream-data:/var/lib/bucketstream
     ports: !reset []
     environment:
       BUCKETSTREAM_SITE_ADMIN: "false"

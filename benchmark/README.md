@@ -1,5 +1,8 @@
 # Bucketstream benchmark
 
+The benchmark shares the app's local spool with the runner for read-only checks.
+The standard Compose deployment only persists RustFS objects.
+
 The Compose project builds the release server and a Go HTTP load generator, starts RustFS, and creates a bucket. It uses its own network and volumes and publishes no host ports. Run the commands from the repository root with a recent Docker Compose that supports `!reset` and `up --wait`.
 
 ```sh

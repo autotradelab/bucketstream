@@ -265,9 +265,13 @@ async fn serve() -> Result<()> {
     match &drained {
         Ok(Ok(())) => println!("Bucketstream shutdown archive flush completed"),
         Ok(Err(error)) => {
-            eprintln!("shutdown archive flush failed; keep the PVC for recovery: {error:#}")
+            eprintln!(
+                "shutdown archive flush failed; preserve local files to recover pending events: {error:#}"
+            )
         }
-        Err(_) => eprintln!("shutdown archive flush timed out; keep the PVC for recovery"),
+        Err(_) => eprintln!(
+            "shutdown archive flush timed out; preserve local files to recover pending events"
+        ),
     }
     tokio::join!(http_handle.stop(true), dashboard_handle.stop(true), async {
         if let Some(handle) = metrics_handle {

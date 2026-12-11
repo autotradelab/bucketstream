@@ -8,6 +8,8 @@ Country reports use the bundled **DB-IP Country Lite snapshot from December 2026
 
 Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
 
+The API needs no persistent volume. It acknowledges events locally and schedules S3 uploads every 30 seconds by default. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Upgrading an existing deployment?** [Drain the old writer and verify the checkpoint](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment) before detaching its storage.
+
 ## Try it locally
 
 From the repository root, start the RustFS demo and send a pageview for the seeded example site.
@@ -19,7 +21,7 @@ curl -fsS http://127.0.0.1:8080/api/event \
   -d '{"domain":"example.com","name":"pageview","url":"https://example.com/pricing"}'
 ```
 
-Open the dashboard, select **example.com**, and check the five-minute live count. Run `docker compose down` to stop the demo and retain its data. [Local dashboard](http://127.0.0.1:8081/) · [Local deployment guide](docs/deployment.md#local-demo-with-rustfs)
+Open the dashboard, select **example.com**, and check the five-minute live count. Run `docker compose down` to stop the demo and retain its RustFS bucket. The API container keeps no persistent volume. [Local dashboard](http://127.0.0.1:8081/) · [Local deployment guide](docs/deployment.md#local-demo-with-rustfs)
 
 ## Dashboard
 
@@ -95,6 +97,8 @@ For reports covering whole days, DuckDB reads daily summaries. Bucketstream cach
 
 This example runs Bucketstream with a private, unversioned Hetzner bucket and no persistent volume. To try it locally without cloud credentials, use the [RustFS demo](docs/deployment.md#local-demo-with-rustfs).
 
+**Visitor continuity.** The daily visitor secret and active sessions stay local. Recreating the container starts fresh inferred sessions. A returning default visitor can count twice that day, a funnel can split across visits and attribution can change. Archived events recover from S3.
+
 ### 1. Set up `.env.hetzner`
 
 Create `.env.hetzner` in the repository root with your bucket name, location, and S3 keys from the same Hetzner project. Restrict access with `chmod 600 .env.hetzner`. [Hetzner S3 setup](https://docs.hetzner.com/storage/object-storage/getting-started/using-s3-api-tools/)
@@ -109,8 +113,7 @@ AWS_SECRET_ACCESS_KEY=your-hetzner-secret-key
 # Hostnames to register when the S3 site manifest is first created.
 # BUCKETSTREAM_BOOTSTRAP_SITES_JSON='["example.com","app.example.com"]'
 
-# Keep checkpoints enabled for recovery without a volume. Flush to S3 every 30 seconds.
-# BUCKETSTREAM_DUCKLAKE_CHECKPOINTS=true
+# Convert pending events to Parquet every 30 seconds.
 # BUCKETSTREAM_FLUSH_SECONDS=30
 
 # Optional pruning. Both defaults are 0 (keep indefinitely). These examples use 90 and 180 days.
@@ -164,8 +167,8 @@ services:
       # Use a dedicated archive prefix and keep the site manifest outside it.
       BUCKETSTREAM_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/events/
       BUCKETSTREAM_SITES_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/config/sites.json
-      # Checkpoints let a fresh container recover from S3. Keep them enabled for this volume-free setup.
-      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      # A replacement container restores the latest catalog checkpoint from S3.
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"
       # Time between scheduled archive flushes, in seconds.
       BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
       # Bootstrap sites only when the S3 site manifest is missing.
@@ -198,10 +201,15 @@ services:
     stop_grace_period: 35s # Give SIGTERM time to flush pending events and publish the checkpoint.
 ```
 
-Start the container and send a test pageview. If you changed the bootstrap hostnames, use one of your registered hosts in both the domain and URL.
+Start the container.
 
 ```sh
 docker compose --env-file .env.hetzner -f compose.hetzner.yaml up --build --wait
+```
+
+Send a test pageview. If you changed the bootstrap hostnames, use one of your registered hosts in both the domain and URL.
+
+```sh
 curl -fsS http://127.0.0.1:8080/api/event \
   -H 'Content-Type: application/json' \
   -d '{"domain":"example.com","name":"pageview","url":"https://example.com/strategies"}'
@@ -218,7 +226,7 @@ Install the browser tracker once your public collector URL is set up. [Install t
 <details>
 <summary>Install the Hetzner example on Kubernetes with Helm</summary>
 
-Use Kubernetes 1.32 or later, Helm, and a default storage class for the chart’s 10 GiB volume. Choose a dedicated private, unversioned bucket for this installation. Run one writer per archive, including when trying Compose and Helm side by side.
+Use Kubernetes 1.32 or later and Helm. The chart uses temporary pod storage with a 10 GiB limit by default. Choose a dedicated private, unversioned bucket for this installation. Run one writer per archive, including when trying Compose and Helm side by side.
 
 In the `bucketstream` namespace, provision an S3 Secret named `bucketstream-s3` with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For a private container image, also provision a registry pull Secret named `ghcr-pull`. Create the namespace first if needed.
 
@@ -265,9 +273,9 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 **Graceful shutdown.** On `SIGTERM`, Bucketstream stops accepting new events, drains the collector, and flushes pending events to S3 without waiting for the next scheduled flush. With checkpoints enabled, it saves the updated DuckLake catalog to S3 before completing shutdown.
 
-**Recovery from S3.** A replacement container can restore the catalog from the latest successful checkpoint and query the archived events without a persistent volume. In a local RustFS test, this recovered a pageview accepted just before the container was recreated, within the first 30-second flush interval. If the container is killed or the final upload fails and its local storage is lost, events accepted after the last successful checkpoint can be lost.
+**Recovery from S3.** A replacement starts from the last published checkpoint. If the temporary disk is lost, newer events are lost too. Slow uploads, backlogs or an outage can extend the loss window beyond the default 30-second interval. [S3 permissions](docs/deployment.md#set-up-sites-and-storage)
 
-**Existing volumes.** Before removing a volume from an older deployment, enable checkpoints with the volume mounted, wait for readiness, and confirm the logs show `Published DuckLake catalog checkpoint`. To opt out of checkpoints, set `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS=false` and keep the local catalog on a persistent volume. [Checkpoint setup and recovery](docs/ducklake-catalog-checkpoints.md)
+**Existing volumes.** Keep the old data directory attached until its SQLite backlog is drained and its catalog checkpoint verified. In Helm, set `persistence.ephemeral: false` for the first upgrade of a PVC-backed release. [Upgrade and recovery procedure](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment)
 
 **Retention and pruning.** Bucketstream keeps all event history by default. Set `BUCKETSTREAM_RETENTION_DAYS=90` to keep the current UTC day and the preceding 90 days as raw events, then roll older events up into daily summaries. Set `BUCKETSTREAM_HISTORY_RETENTION_DAYS` to put an age limit on both raw events and summaries. With checkpoints enabled, Bucketstream publishes the updated catalog before deleting obsolete Parquet files. Let Bucketstream manage archive cleanup so active files stay available to reports and recovery. [Retention, cleanup, and S3 permissions](docs/deployment.md#roll-up-older-events)
 
@@ -294,7 +302,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_S3_URL_STYLE` | `path` | Use `path` for path-style addressing or `vhost` for virtual-hosted addressing. |
 | `BUCKETSTREAM_S3_URI` | Required | Archive location, such as `s3://bucket/events/`. |
 | `BUCKETSTREAM_SITES_S3_URI` | Required | Private site manifest, such as `s3://bucket/config/sites.json`. The object must sit outside the archive prefix. |
-| `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish the DuckLake catalog to S3 after archive commits and restore it on an empty data directory. Requires a dedicated archive prefix and conditional S3 writes. Set to `false` to keep the catalog on persistent local storage. In Helm, set `ducklakeCheckpoints: false`. |
+| `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish DuckLake catalog checkpoints to S3. Both Compose examples require `true`. Legacy installations with retained storage can opt out with `false`. Helm requires `persistence.ephemeral: false` for `ducklakeCheckpoints: false`. |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
 | `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Minimum seconds between compaction passes. Set to `0` to disable compaction. |
 | `BUCKETSTREAM_RETENTION_DAYS` | `0` (off) | Keep raw events for this many UTC days, plus the current UTC day. Older days become exact daily counts. |

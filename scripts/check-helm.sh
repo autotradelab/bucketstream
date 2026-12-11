@@ -5,10 +5,22 @@ chart=charts/bucketstream
 values="$chart/values-production.example.yaml"
 helm lint "$chart" -f "$values" --strict
 default_render="$(helm template bucketstream "$chart" -f "$values")"
+ruby -ryaml -e '
+  workload = YAML.load_stream(STDIN.read).find { |d| d["kind"] == "StatefulSet" }
+  spec = workload.fetch("spec")
+  abort "default storage should use no PVC" if spec.key?("volumeClaimTemplates") || spec.key?("persistentVolumeClaimRetentionPolicy")
+  volumes = spec.dig("template", "spec", "volumes")
+  abort "expected 10Gi of temporary data space" unless volumes.find { |v| v["name"] == "data" }.fetch("emptyDir") == {"sizeLimit"=>"10Gi"}
+  container = workload.dig("spec", "template", "spec", "containers", 0)
+  %w[startupProbe livenessProbe readinessProbe].each do |probe|
+    path = probe == "readinessProbe" ? "/readyz" : "/healthz"
+    abort "wrong #{probe}" unless container.dig(probe, "httpGet") == {"path"=>path, "port"=>"collector"}
+  end
+' <<<"$default_render"
 test "$(grep -c '^kind: Ingress$' <<<"$default_render")" -eq 1
 grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"' <<<"$default_render"
 rendered="$(helm template bucketstream "$chart" -f "$values" --set dashboard.ingress.enabled=true)"
-for expected in 'kind: StatefulSet' 'replicas: 1' 'whenDeleted: Retain' 'BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"' 'targetPort: dashboard' 'targetPort: collector' 'checksum/config:'; do
+for expected in 'kind: StatefulSet' 'replicas: 1' 'BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"' 'targetPort: dashboard' 'targetPort: collector' 'checksum/config:'; do
   grep -Fq "$expected" <<<"$rendered"
 done
 if grep -Eq 'BUCKETSTREAM_(TRUST_PROXY_HEADERS|TRUSTED_PROXIES):' <<<"$rendered"; then
@@ -27,10 +39,13 @@ test "$(grep -c '^kind: Ingress$' <<<"$rendered")" -eq 2
 if grep -q 'storageClassName:' <<<"$rendered"; then
   echo 'default storage class should be omitted' >&2; exit 1
 fi
-helm template bucketstream "$chart" -f "$values" \
-  --set persistence.storageClass=fast --set serviceAccount.create=false \
+retained="$(helm template bucketstream "$chart" -f "$values" \
+  --set persistence.ephemeral=false --set persistence.storageClass=fast --set serviceAccount.create=false \
   --set serviceAccount.name=workload-identity \
-  --set collector.ingress.enabled=false --set dashboard.ingress.enabled=false >/dev/null
+  --set collector.ingress.enabled=false --set dashboard.ingress.enabled=false)"
+for expected in 'whenDeleted: Retain' 'whenScaled: Retain' 'volumeClaimTemplates:' 'storageClassName: "fast"' 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"'; do
+  grep -Fq "$expected" <<<"$retained"
+done
 for override in 's3.urlStyle=invalid' 'image.tag=' 'image.digest=sha256:abc' 's3.endpoint=' 'terminationGracePeriodSeconds=25' 'dashboard.ingress.host=,dashboard.ingress.enabled=true'; do
   if helm template bucketstream "$chart" -f "$values" --set "$override" >/dev/null 2>&1; then
     echo "expected rejection: $override" >&2; exit 1
@@ -49,11 +64,16 @@ grep -Fq 'sizeLimit: "10G"' <<<"$ephemeral"
 if grep -q '^  volumeClaimTemplates:' <<<"$ephemeral"; then
   echo 'ephemeral storage must not use a volume claim template' >&2; exit 1
 fi
-opt_out="$(helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=false)"
+opt_out="$(helm template bucketstream "$chart" -f "$values" --set persistence.ephemeral=false --set ducklakeCheckpoints=false)"
 grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "false"' <<<"$opt_out"
-if helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=false --set persistence.ephemeral=true >/dev/null 2>&1; then
+if helm template bucketstream "$chart" -f "$values" --set ducklakeCheckpoints=false >/dev/null 2>&1; then
   echo 'ephemeral storage must require S3 checkpoints' >&2; exit 1
 fi
+for override in 'ducklakeCheckpoints=false' 'persistence.ephemeral=false' 'extraEnv[0].name=BUCKETSTREAM_DUCKLAKE_CHECKPOINTS,extraEnv[0].value=false'; do
+  if helm template bucketstream "$chart" -f "$values" --set-string "$override" >/dev/null 2>&1; then
+    echo "expected rejection of unsafe storage override: $override" >&2; exit 1
+  fi
+done
 echo 'Helm rendering and invalid configuration checks passed'
 
 icons_off="$(helm template bucketstream "$chart" -f "$values" --set-string dashboard.faviconUrl=off)"

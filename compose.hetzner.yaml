@@ -24,8 +24,8 @@ services:
       # Use a dedicated archive prefix and keep the site manifest outside it.
       BUCKETSTREAM_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/events/
       BUCKETSTREAM_SITES_S3_URI: s3://${HETZNER_BUCKET:?set your bucket name}/config/sites.json
-      # Checkpoints let a fresh container recover from S3. Keep them enabled for this volume-free setup.
-      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: ${BUCKETSTREAM_DUCKLAKE_CHECKPOINTS:-true}
+      # A replacement container restores the latest catalog checkpoint from S3.
+      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"
       # Time between scheduled archive flushes, in seconds.
       BUCKETSTREAM_FLUSH_SECONDS: ${BUCKETSTREAM_FLUSH_SECONDS:-30}
       # Bootstrap sites only when the S3 site manifest is missing.

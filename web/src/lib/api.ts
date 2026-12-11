@@ -155,13 +155,25 @@ export async function readBreakdowns(
 }
 
 export class InvalidReportRange extends Error {}
+export class DashboardAccessDenied extends Error {}
 
-export function staleReportInterval({
-  state,
-}: {
-  state: { data?: { stale: boolean }; error: Error | null }
-}) {
-  return state.data?.stale && !(state.error instanceof InvalidReportRange) ? 5_000 : false
+export function retryDashboardRead(failures: number, error: Error) {
+  return (
+    failures < 1 && !(error instanceof DashboardAccessDenied || error instanceof InvalidReportRange)
+  )
+}
+
+export function staleReportInterval(
+  {
+    state,
+  }: {
+    state: { data?: { stale: boolean }; error: Error | null }
+  },
+  interval: number | false = false,
+) {
+  if (state.error instanceof InvalidReportRange || state.error instanceof DashboardAccessDenied)
+    return false
+  return state.data?.stale ? 5_000 : interval
 }
 
 // The server shares two historical query slots between stats and breakdowns.
@@ -199,8 +211,13 @@ async function read<T>(
   const response = await fetch(query ? `${path}?${query}` : path, {
     headers: { Accept: "application/json" },
     cache: "no-store",
+    redirect: "manual",
     signal,
   })
+  // The protected API serves JSON directly. Gateways may redirect expired
+  // sessions to a sign-in page instead of returning a challenge.
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400))
+    throw new DashboardAccessDenied("Dashboard access was denied.")
   switch (response.status) {
     case 400: {
       const body = await response.json().catch(() => undefined)
@@ -217,7 +234,7 @@ async function read<T>(
     }
     case 401:
     case 403:
-      throw new Error("Dashboard access was denied.")
+      throw new DashboardAccessDenied("Dashboard access was denied.")
     case 404:
       throw new Error("Bucketstream could not find this resource.")
     case 429:

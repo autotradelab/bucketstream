@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { QueryClient } from "@tanstack/react-query"
-import { InvalidReportRange, readOverview, staleReportInterval } from "../src/lib/api.ts"
+import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query"
+import {
+  canCreateSites,
+  DashboardAccessDenied,
+  InvalidReportRange,
+  readOverview,
+  staleReportInterval,
+} from "../src/lib/api.ts"
+import { dashboardClient } from "../src/lib/dashboard-client.ts"
 import { dashboardQueryOptions, overviewQueryOptions, sitesKey } from "../src/lib/report-queries.ts"
 import { makeRange, presets } from "../src/lib/range.ts"
 
@@ -44,4 +51,81 @@ test("rolling updates preserve the previous report only for the same website", (
   const options = dashboardQueryOptions(first, current, first.host)
   assert.equal(options.placeholderData(report, dashboardQueryOptions(first, previous, first.host)), report)
   assert.equal(options.placeholderData(report, dashboardQueryOptions(second, previous, second.host)), undefined)
+})
+
+test("a denied report or sign-in redirect clears cached sites and reports without retry", async (t) => {
+  const site = { id: "one", host: "one.test", goals: ["signup"] }
+  const range = makeRange(presets[1])
+  const options = dashboardQueryOptions(site, range, site.host)
+  const responses = [
+    new Response(null, { status: 401 }),
+    new Response(null, { status: 403 }),
+    new Response(null, { status: 302 }),
+    { type: "opaqueredirect", status: 0 },
+  ]
+  let index = 0
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.redirect, "manual")
+    return responses[index++]
+  })
+  const denied = t.mock.fn()
+  const client = dashboardClient(denied)
+  for (let i = 0; i < responses.length; i++) {
+    client.setQueryData(sitesKey, [site])
+    client.setQueryData(options.queryKey, { data: { stats: { pageviews: 10 } }, stale: true })
+    client.setQueryData(["bucketstream", "overview"], { data: { sites: [site] } })
+    await assert.rejects(client.fetchQuery({ ...options, staleTime: 0 }), DashboardAccessDenied)
+    assert.equal(client.getQueryCache().getAll().length, 0)
+  }
+  assert.equal(denied.mock.callCount(), 4)
+  assert.equal(fetch.mock.callCount(), 4)
+})
+
+test("read-only viewers keep site data when only administration is denied", async (t) => {
+  const denied = t.mock.fn()
+  const client = dashboardClient(denied)
+  const sites = [{ id: "one", host: "one.test" }]
+  client.setQueryData(sitesKey, sites)
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 403 }))
+  await assert.rejects(
+    client.fetchQuery({ queryKey: ["bucketstream", "site-admin"], queryFn: () => canCreateSites() }),
+    /administer sites/,
+  )
+  assert.equal(denied.mock.callCount(), 0)
+  assert.deepEqual(client.getQueryData(sitesKey), sites)
+  client.clear()
+})
+
+test("daily reports poll while visible and refresh stale data on focus", async (t) => {
+  const site = { id: "one", host: "one.test" }
+  const range = makeRange(presets[1])
+  const daily = overviewQueryOptions([site], range)
+  const report = { data: { sites: [site], reports: [] }, stale: false }
+  const state = { data: report, error: null }
+  for (const options of [daily, dashboardQueryOptions(site, range, site.host)]) {
+    assert.equal(options.refetchInterval({ state }), 60_000)
+    assert.equal(options.refetchInterval({ state: { ...state, data: { stale: true } } }), 5_000)
+    assert.equal(options.refetchInterval({ state: { ...state, error: new InvalidReportRange() } }), false)
+  }
+  const hourly = overviewQueryOptions([site], makeRange(presets[0]))
+  assert.equal(hourly.refetchInterval({ state }), false)
+
+  const client = dashboardClient(() => assert.fail("unexpected denial"))
+  client.mount()
+  client.setQueryData(daily.queryKey, report, { updatedAt: Date.now() - 3_600_000 })
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(report.data))
+  const observer = new QueryObserver(client, { ...daily, refetchOnMount: false })
+  const unsubscribe = observer.subscribe(() => {})
+  t.after(() => {
+    unsubscribe()
+    client.unmount()
+    client.clear()
+    focusManager.setFocused(undefined)
+  })
+  assert.equal(fetch.mock.callCount(), 0)
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(observer.getCurrentResult().isStale, false)
 })

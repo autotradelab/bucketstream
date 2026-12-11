@@ -188,17 +188,21 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://example.net'
 curl -fsS -D "$scratch/collector.headers" -H 'Origin: https://www.example.com' \
   -H 'Content-Type: text/plain' --data-binary "$sample" "$base/api/event" \
   | jq -e --arg id "$event_id" '.event_id == $id and .duplicate == false' >/dev/null
+grep -Eq '^HTTP/[^ ]+ 202 ' "$scratch/collector.headers"
 tr -d '\r' <"$scratch/collector.headers" | grep -ix 'access-control-allow-origin: https://www.example.com'
 realtime | jq -e '.events == 1 and .pageviews == 1 and
   .hosts == [{"host":"example.com","events":1,"pageviews":1}]'
 s3 list-objects-v2 --bucket bucketstream --prefix proof/ | jq -e '
-  any(.Contents[]?; .Key == "proof/_bucketstream/catalog-v1/latest.json") and
+  all(.Contents[]?; (.Key | startswith("proof/_bucketstream/catalog-v1/"))) and
   all(.Contents[]?; .Key | endswith(".parquet") | not)'
+s3 get-object --bucket bucketstream --key proof/_bucketstream/catalog-v1/latest.json \
+  "$scratch/before-flush.json" >/dev/null
+jq -e '.watermark == 0' "$scratch/before-flush.json"
 test "$(sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" 'PRAGMA journal_mode')" = wal
 sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" ".backup '$scratch/before-flush.sqlite'"
 stats | one_pageview
 cache_status MISS
-echo "Verified one live event before the first Parquet upload, with the initial checkpoint in S3."
+echo "Verified HTTP 202 after local commit with only catalog metadata in S3."
 
 crash
 start 3
@@ -385,8 +389,15 @@ echo "Verified SIGTERM archives pending rows before exit and retains site config
 
 sample_recovery='{"event_id":"357aa53e-e1bc-4c98-84d3-8a7209fed884","domain":"new.example","name":"pageview","url":"https://new.example/recovery"}'
 track "$sample_recovery" | jq -e '.duplicate == false'
+outage_id="d940178f-ab3a-4490-b518-e379a95b4777"
+sample_outage='{"event_id":"'"$outage_id"'","domain":"example.net","name":"pageview","url":"https://example.net/outage"}'
+outage_stats="$dashboard/api/v1/sites/second-site/stats?from=$report_from&to=$report_to"
 compose pause rustfs >/dev/null
 rustfs_paused=true
+# Local admission must remain independent of object storage while capacity remains.
+test "$(curl -sS --max-time 30 -o "$scratch/outage.json" -w '%{http_code}' "$base/api/event" \
+  -H 'Content-Type: application/json' -d "$sample_outage")" = 202
+jq -e --arg id "$outage_id" '.event_id == $id and .duplicate == false' "$scratch/outage.json"
 kill -TERM "$pid"
 draining() {
   [[ "$(curl -s --max-time 1 -o /dev/null -w '%{http_code}' "$base/readyz")" == 503 ]]
@@ -400,24 +411,29 @@ if wait "$pid"; then
   exit 1
 fi
 pid=""
-test "$(pending_count)" = 1
+test "$(sqlite3 "$BUCKETSTREAM_DATA_DIR/spool.sqlite" "SELECT count(*) FROM pending WHERE site='new.example' AND path='/recovery'")" = 1
 grep -Eq 'shutdown archive flush (failed|timed out)' "$scratch/server.log"
 compose unpause rustfs >/dev/null
 rustfs_paused=false
 export BUCKETSTREAM_SHUTDOWN_SECONDS=20
 start 3600
+wait_for curl --silent --fail --output /dev/null "$base/readyz"
 track "$sample_recovery" | jq -e '.duplicate == true'
+track "$sample_outage" | jq -e --arg id "$outage_id" '.event_id == $id and .duplicate == true'
+curl -fsS "$outage_stats" | one_pageview
 shutdown_and_wait
 test "$(pending_count)" = 0
 start 3600
 curl -fsS "$new_stats" | jq -e '.events == 2 and .pageviews == 2'
 shutdown_and_wait
-echo "Verified shutdown rejects new events, retains pending rows when S3 stalls, and recovers exactly once on the same volume."
+echo "Verified local acceptance during an S3 outage, shutdown rejection and exactly-once recovery with stable event IDs."
 
 # Rebuild on a fresh disk, then reject an old volume after the replacement
 # publishes a new head. Both starts use the default checkpoint settings.
 mv "$BUCKETSTREAM_DATA_DIR" "$scratch/old-volume"
 start 3600
+curl -fsS "$outage_stats" | one_pageview
+track "$sample_outage" | jq -e '.duplicate == true'
 curl -fsS "$new_stats" | jq -e '.events == 2 and .pageviews == 2'
 realtime "$dashboard/api/v1/sites/new.example/realtime" | jq -e '.events == 2 and .pageviews == 2'
 track "$sample_recovery" | jq -e '.duplicate == true'
