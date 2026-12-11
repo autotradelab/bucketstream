@@ -30,7 +30,7 @@ historyRetentionDays: 0 # 0 disables deletion of expired history
 shutdownSeconds: 20
 terminationGracePeriodSeconds: 35
 persistence:
-  ephemeral: true # Use emptyDir and S3 recovery. Set false to keep an existing PVC.
+  ephemeral: false # Use pod-scoped storage with S3 checkpoints
   size: 10Gi
   storageClass: null # null uses the cluster default; "" disables dynamic provisioning
 resources:

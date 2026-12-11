@@ -19,7 +19,7 @@ pub(super) async fn list_sites(state: web::Data<State>) -> HttpResponse {
 }
 
 pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
-    if !state.ingest.is_writable() {
+    if !state.ingest.is_open() {
         return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
     }
     let Ok(permit) = state.readiness_slots.clone().try_acquire_owned() else {
@@ -33,7 +33,7 @@ pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
     .await
     .ok()
     .and_then(Result::ok);
-    if !state.ingest.is_writable() {
+    if !state.ingest.is_open() {
         return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
     }
     pending_capacity_response(capacity)

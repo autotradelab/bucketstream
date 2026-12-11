@@ -84,7 +84,7 @@ cargo build --locked
 ./scripts/prove-restart.sh
 ```
 
-The proof creates a disposable RustFS instance and checks site setup, live reporting before archival, retry deduplication after a forced restart and stable counts through compaction. It checks recovery from the S3 journal on an empty disk, retryable failures during a storage outage, legacy catalog adoption and refusal to publish from a superseded volume. It verifies that the archived Parquet contains the test pageview exactly once.
+The proof creates a disposable RustFS instance and checks site setup, live reporting before archival, retry deduplication after a forced restart, stable counts through compaction, and recovery when shutdown occurs with S3 unavailable. It verifies that the archived Parquet contains the test pageview exactly once. With checkpoints enabled it tests legacy catalog adoption, fresh-disk recovery, and refusal to publish from a superseded volume.
 
 Run `python3 -B -m unittest discover -s scripts` to check the offline [catalog chunk cleanup](ducklake-catalog-checkpoints.md#remove-obsolete-catalog-chunks) with simulated object storage.
 

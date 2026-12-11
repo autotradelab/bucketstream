@@ -106,10 +106,10 @@ impl EventName {
 #[serde(transparent)]
 pub struct EventId(pub Uuid);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Sequence(pub i64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UnixSecond(pub i64);
 
 impl UnixSecond {
@@ -123,7 +123,7 @@ impl UnixSecond {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug)]
 pub struct Event {
     pub id: EventId,
     pub site: SiteId,

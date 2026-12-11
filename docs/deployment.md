@@ -8,6 +8,7 @@ Bucketstream can use AWS S3 directly. RustFS is an optional local demo. For a si
 services:
   bucketstream:
     build: .
+    read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
@@ -28,10 +29,14 @@ services:
       BUCKETSTREAM_S3_URL_STYLE: vhost
       BUCKETSTREAM_S3_URI: s3://your-bucket-name/events/
       BUCKETSTREAM_SITES_S3_URI: s3://your-bucket-name/config/sites.json
-      BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"
       BUCKETSTREAM_AUTO_SETUP: "true"
       BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '["example.com","app.example.com"]'
+    volumes:
+      - bucketstream-data:/var/lib/bucketstream
     stop_grace_period: 35s
+
+volumes:
+  bucketstream-data:
 ```
 
 Replace `your-bucket-name` with an existing private bucket, set the region and endpoint to match it, and use your website hostname in the bootstrap JSON. Supply the AWS credentials in your shell or Compose's `.env` file. See the [S3 permissions for setup and archiving](#set-up-sites-and-storage) and [AWS S3 regional endpoints](https://docs.aws.amazon.com/general/latest/gr/s3.html).
@@ -62,11 +67,11 @@ curl -fsS http://127.0.0.1:8080/api/event \
 curl -fsS http://127.0.0.1:8081/api/v1/sites/example.com/realtime
 ```
 
-The demo uses local credentials, publishes its ports on loopback, and enables **Add site** on the dashboard. To stop it, run `docker compose down`. The `objects` volume retains the RustFS bucket, including the site manifest, ingest journal, catalog checkpoints and Parquet files. Removing that volume deletes the demo's durable data. The API container uses temporary disk.
+The demo uses local credentials, publishes its ports on loopback, and enables **Add site** on the dashboard. To stop it, run `docker compose down`. The named volumes retain both RustFS objects and server state.
 
 ## Deployment
 
-Run one Bucketstream writer per archive, even across different data directories. The [Helm chart](../charts/bucketstream/README.md) provides a single-replica StatefulSet, temporary pod storage, separate Services and optional ingresses. See the [production values example](../charts/bucketstream/values-production.example.yaml). For an existing installation, [migrate the old writer first](ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
+Run one Bucketstream writer per data directory and archive. The [Helm chart](../charts/bucketstream/README.md) provides a single-replica StatefulSet, a retained volume, and separate Services and optional ingresses. See the [production values example](../charts/bucketstream/values-production.example.yaml).
 
 ### Expose the listeners
 
@@ -106,7 +111,7 @@ DB-IP Country Lite is licensed under CC BY 4.0. Bucketstream credits DB-IP in th
 
 `docker compose build bucketstream` builds the image for your local Docker platform. The Container workflow builds native Linux amd64 and arm64 images, publishes them to GHCR with BuildKit SBOM and provenance attestations, then publishes a multi-architecture manifest. The Dockerfile uses digest-pinned Node and Rust builders and a shell-less Chainguard glibc runtime. It uses locked pnpm and Cargo dependencies and a checksum-verified DuckDB shared library. Refresh the base digests periodically for OS and toolchain updates. Releases can be deployed from the published manifest digest using `image.digest` in Helm. [Docker build attestations](https://docs.docker.com/build/metadata/attestations/)
 
-The server runs as UID and GID `10001`. Compose and Helm drop all Linux capabilities and block privilege escalation. Compose uses the container's writable layer for local data and runs `bucketstream healthcheck` against `/readyz`. Helm uses a read-only root filesystem with writable mounts for the data directory and `/tmp`. DuckDB downloads extensions into the data directory on first use. A replacement with empty storage needs access to the extension repository as well as object storage.
+The server runs as UID and GID `10001`. Compose and Helm mount the root filesystem read-only, drop all Linux capabilities, and block privilege escalation. Compose runs `bucketstream healthcheck` to probe the collector's `/readyz` endpoint. The persistent data directory and temporary `/tmp` mount remain writable. DuckDB downloads its extensions into the data directory when first needed, so deployments with egress restrictions need access to the extension repository as well as object storage.
 
 ### Set up sites and storage
 
@@ -116,15 +121,13 @@ Grant the server `s3:GetObject` for the site manifest. For auto-setup or dashboa
 
 With site administration enabled, anyone admitted to the dashboard can add sites. A successful write updates the S3 manifest and the collector's in-memory registry immediately. Restart Bucketstream to pick up changes made directly in S3. Before upgrading a multi-host manifest, split it by hostname and migrate historical rows. See [the chart migration notes](../charts/bucketstream/README.md#splitting-a-multi-host-site).
 
-The default ingest journal needs `s3:ListBucket` for its prefix and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on objects under `<archive-prefix>/_bucketstream/ingest-v1/`. The collector writes one object per batch of new events before acknowledging it. Allow for S3 request latency and charges. Leave these objects in place until the writer confirms their events are covered by a published catalog checkpoint. Never apply an age-based lifecycle rule to live journal objects.
+### Retain state and drain before shutdown
 
-### Storage and shutdown
-
-The default deployment uses temporary local disk for SQLite, the DuckLake catalog and query spill. After replacement the server restores the checkpoint and replays newer journal entries. A replacement resets active sessions and the rotating daily visitor key. A returning visitor can count twice that day. [Recovery and visitor continuity](ducklake-catalog-checkpoints.md#restart-and-recovery)
+Keep the SQLite spool and DuckLake catalog together on persistent storage across restarts. The spool can hold acknowledged events still waiting for S3, and the catalog tracks the active Parquet files. DuckLake compaction merges adjacent files into larger files. Superseded S3 objects remain available to older snapshots until a separate retention and cleanup policy removes them.
 
 Bucketstream schedules cleanup when compaction is enabled, including when you keep the catalog on local storage with S3 checkpoints disabled. Grant the writer `s3:DeleteObject` on the archive prefix for this cleanup.
 
-On `SIGTERM`, the collector closes admission and fails readiness. The server finishes queued writes and attempts a final archive flush. If the flush fails, the default deployment recovers acknowledged batches from S3 when storage returns. Deployments with checkpoints disabled require the original data directory. Configure the Kubernetes termination grace period above the flush budget plus five seconds for HTTP shutdown. The chart defaults to 35 seconds. Expect a brief service gap during a single-replica rollout. [Kubernetes pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)
+On `SIGTERM`, the collector closes admission and fails readiness. The server finishes queued SQLite writes and attempts a final archive flush. If S3 is unavailable or the flush times out, restart with the same volume to recover pending events. Configure the Kubernetes termination grace period above the flush budget plus five seconds for HTTP shutdown. The chart defaults to 35 seconds. Expect a brief service gap during a single-replica rollout. [Kubernetes pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)
 
 DuckDB uses a 768 MiB buffer manager budget and two execution threads per Bucketstream process. Queries can spill up to 4 GiB to `duckdb-temp` inside the data directory. The DuckDB budget covers managed buffers. Container memory also includes other query allocations and the rest of the server.
 
@@ -138,7 +141,7 @@ Archive batches also summarize all session-linked events by UTC day, host, and s
 
 ### Roll up older events
 
-Set `BUCKETSTREAM_RETENTION_DAYS=90` to retain the current UTC day and the preceding 90 UTC days as raw events. In Helm, set `retentionDays: 90`. The archive worker processes one eligible UTC day per maintenance pass, oldest first. It commits daily counts and removes the matching raw rows together. While catching up, the worker waits at most a minute between passes, even with a longer flush interval. Daily file cleanup runs independently of the backlog. Failed retention and cleanup operations each retry after 15 minutes.
+Set `BUCKETSTREAM_RETENTION_DAYS=90` to retain the current UTC day and the preceding 90 UTC days as raw events. In Helm, set `retentionDays: 90`. The archive worker rolls up one eligible UTC day per archive tick, committing daily counts and removing the matching raw rows together. Existing history is processed oldest first.
 
 The rollups keep total events, pageviews, and counts by custom event name for each site and hostname. They preserve the existing pageview breakdowns for pages, acquisition sources and channels, campaigns and UTM fields, countries, regions, cities, browsers, operating systems, and device categories. Each recorded label is counted, including rare sources. Source reports use Bucketstream's normalized attribution label, which can come from a referrer or a campaign source. Rankings are computed across the selected range. The rollups store each breakdown independently, so event sequences and intersections such as browser by source cannot be reconstructed.
 
@@ -171,7 +174,7 @@ Grafana dashboard, provisioned through a sidecar ConfigMap or Grafana Operator.
 | Metric family (`bucketstream_` prefix) | Meaning |
 | --- | --- |
 | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` | Collector/dashboard traffic by listener, router pattern, method, and response status; latency measures time to response headers. |
-| `ingest_events_total{outcome}` | `stored`, `duplicate`, `conflict`, `spool_full`, `queue_full`, `unavailable`, or `commit_error`. With checkpoints enabled, `stored` follows SQLite commit and S3 journaling. Journal failures count as `commit_error`. Invalid payloads are covered by HTTP status metrics. |
+| `ingest_events_total{outcome}` | `stored`, `duplicate`, `conflict`, `spool_full`, `queue_full`, `unavailable`, or `commit_error`. Stored events are counted after SQLite commit. Invalid payloads are covered by HTTP status metrics. |
 | `ingest_queue_events`, `ingest_queue_capacity_events` | Waiting channel submissions and capacity; excludes the batch currently committing. |
 | `spool_pending_events`, `spool_capacity_events`, `spool_oldest_pending_age_seconds` | Durable backlog, limit, and oldest event age (zero when empty). |
 | `spool_disk_bytes`, `spool_snapshot_success` | SQLite + WAL + SHM footprint and whether this scrape read it successfully. On failure, spool values retain their previous samples; check snapshot health. |

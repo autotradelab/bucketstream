@@ -1,4 +1,4 @@
-use std::{fs::File, io::Read, sync::Arc, time::Duration};
+use std::{fs::File, io::Read, sync::Arc};
 
 use anyhow::{Context, Result, bail, ensure};
 use arc_swap::ArcSwap;
@@ -30,31 +30,13 @@ pub enum CreateError {
 }
 
 struct Manifest {
-    sites: Arc<Sites>,
+    sites: Sites,
     etag: Option<String>,
 }
-
-// Leave time in the update budget to read back a PUT whose response was lost.
-const MANIFEST_PUT_TIMEOUT: Duration = Duration::from_secs(4);
 
 impl Registry {
     pub fn snapshot(&self) -> Arc<Sites> {
         self.current.load_full()
-    }
-
-    fn remember(&self, sites: Arc<Sites>) {
-        // Keep the existing snapshot identity for report cache keys if nothing changed.
-        if self.current.load().ordered() != sites.ordered() {
-            self.current.store(sites);
-        }
-    }
-
-    async fn read_manifest(&self) -> Result<Manifest, CreateError> {
-        self.config
-            .get(&self.client)
-            .await
-            .and_then(|manifest| manifest.context("S3 site manifest disappeared"))
-            .map_err(CreateError::Unavailable)
     }
 
     pub async fn create(&self, host: Hostname) -> Result<(Site, bool), CreateError> {
@@ -137,11 +119,16 @@ impl Registry {
     ) -> Result<bool, CreateError> {
         tokio::time::timeout(MANIFEST_UPDATE_TIMEOUT, async {
             let _update = self.updates.lock().await;
-            let mut manifest = self.read_manifest().await?;
             for _ in 0..MANIFEST_UPDATE_ATTEMPTS {
-                self.remember(manifest.sites.clone());
+                let manifest = self
+                    .config
+                    .get(&self.client)
+                    .await
+                    .and_then(|manifest| manifest.context("S3 site manifest disappeared"))
+                    .map_err(CreateError::Unavailable)?;
                 let mut ordered = manifest.sites.ordered().to_vec();
                 if !edit(&manifest.sites, &mut ordered)? {
+                    self.current.store(Arc::new(manifest.sites));
                     return Ok(false);
                 }
                 let etag = manifest
@@ -156,7 +143,7 @@ impl Registry {
                 }
                 let sites = Sites::from_ordered(ordered).map_err(CreateError::Unavailable)?;
                 let started = std::time::Instant::now();
-                let put = self
+                let result = self
                     .client
                     .put_object()
                     .bucket(&self.config.bucket)
@@ -164,43 +151,34 @@ impl Registry {
                     .if_match(etag)
                     .content_type("application/json")
                     .body(ByteStream::from(json))
-                    .send();
-                let result = tokio::time::timeout(MANIFEST_PUT_TIMEOUT, put).await;
-                let status = match &result {
-                    Ok(Ok(_)) => Some(200),
-                    Ok(Err(error)) => error
-                        .raw_response()
-                        .map(|response| response.status().as_u16()),
-                    Err(_) => None,
-                };
-                crate::metrics::manifest("put", status, started);
-                let error = match result {
-                    Ok(Ok(_)) => {
-                        self.remember(Arc::new(sites));
+                    .send()
+                    .await;
+                crate::metrics::manifest(
+                    "put",
+                    result.as_ref().map(|_| Some(200)).unwrap_or_else(|error| {
+                        error
+                            .raw_response()
+                            .map(|response| response.status().as_u16())
+                    }),
+                    started,
+                );
+                match result {
+                    Ok(_) => {
+                        self.current.store(Arc::new(sites));
                         return Ok(true);
                     }
-                    Ok(Err(error)) => anyhow::Error::new(error),
-                    Err(error) => anyhow::Error::new(error).context("site manifest PUT timed out"),
-                };
-                // Even a precondition failure can follow a successful SDK attempt with a lost
-                // response. Read the stored state before reporting failure or retrying the edit.
-                manifest = match self.read_manifest().await {
-                    Ok(actual) => actual,
-                    Err(_) => {
+                    Err(error)
+                        if matches!(
+                            error
+                                .raw_response()
+                                .map(|response| response.status().as_u16()),
+                            Some(409 | 412)
+                        ) => {}
+                    Err(error) => {
                         return Err(CreateError::Unavailable(
-                            error.context("update the S3 site manifest and read back its state"),
+                            anyhow::Error::new(error).context("update the S3 site manifest"),
                         ));
                     }
-                };
-                let landed = manifest.sites.ordered() == sites.ordered();
-                self.remember(manifest.sites.clone());
-                if landed {
-                    return Ok(true);
-                }
-                if !matches!(status, Some(409 | 412)) {
-                    return Err(CreateError::Unavailable(
-                        error.context("update the S3 site manifest"),
-                    ));
                 }
             }
             Err(CreateError::Unavailable(anyhow::anyhow!(
@@ -257,14 +235,14 @@ impl SiteManifestConfig {
 
         let sites = self.read_or_initialize(&client).await?;
         Ok(Registry {
-            current: ArcSwap::from(sites),
+            current: ArcSwap::from_pointee(sites),
             config: self,
             client,
             updates: Mutex::new(()),
         })
     }
 
-    async fn read_or_initialize(&mut self, client: &Client) -> Result<Arc<Sites>> {
+    async fn read_or_initialize(&mut self, client: &Client) -> Result<Sites> {
         let bootstrap = self.bootstrap.take();
         if let Some(manifest) = self.get(client).await? {
             return Ok(manifest.sites);
@@ -319,7 +297,7 @@ impl SiteManifestConfig {
                 started,
             );
             match result {
-                Ok(_) => return Ok(Arc::new(sites)),
+                Ok(_) => return Ok(sites),
                 Err(error) => match error
                     .raw_response()
                     .map(|response| response.status().as_u16())
@@ -383,7 +361,7 @@ impl SiteManifestConfig {
             json.extend_from_slice(&chunk);
         }
         Ok(Some(Manifest {
-            sites: Arc::new(Sites::parse(&json)?),
+            sites: Sites::parse(&json)?,
             etag: object.e_tag,
         }))
     }
@@ -392,91 +370,6 @@ impl SiteManifestConfig {
 #[cfg(test)]
 mod funnel_edit_tests {
     use super::*;
-
-    #[actix_web::test]
-    async fn reconciles_a_committed_put_with_an_error_response_and_refreshes_on_conflict()
-    -> Result<()> {
-        use actix_web::{App, HttpResponse, HttpServer, web};
-        use aws_sdk_s3::config::{Credentials, Region, retry::RetryConfig};
-        use std::{net::TcpListener, sync::Mutex as SyncMutex};
-
-        let initial = br#"[{"id":"one","host":"one.test"}]"#.to_vec();
-        let stored = web::Data::new(SyncMutex::new(initial.clone()));
-        let server_state = stored.clone();
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let endpoint = format!("http://{}", listener.local_addr()?);
-        let server = HttpServer::new(move || {
-            App::new()
-                .app_data(server_state.clone())
-                .route(
-                    "/{bucket}/{key}",
-                    web::get().to(|stored: web::Data<SyncMutex<Vec<u8>>>| async move {
-                        HttpResponse::Ok()
-                            .insert_header(("ETag", "\"manifest\""))
-                            .body(stored.lock().unwrap().clone())
-                    }),
-                )
-                .route(
-                    "/{bucket}/{key}",
-                    web::put().to(
-                        |stored: web::Data<SyncMutex<Vec<u8>>>, body: web::Bytes| async move {
-                            *stored.lock().unwrap() = body.to_vec();
-                            HttpResponse::InternalServerError().finish()
-                        },
-                    ),
-                )
-        })
-        .workers(1)
-        .disable_signals()
-        .listen(listener)?
-        .run();
-        let task = actix_web::rt::spawn(server);
-        let registry = Registry {
-            current: ArcSwap::from_pointee(Sites::parse(&initial)?),
-            config: SiteManifestConfig {
-                bucket: "test-bucket".into(),
-                key: "sites.json".into(),
-                bootstrap: None,
-            },
-            client: Client::from_conf(
-                aws_sdk_s3::config::Builder::new()
-                    .behavior_version_latest()
-                    .endpoint_url(endpoint)
-                    .force_path_style(true)
-                    .region(Region::new("us-east-1"))
-                    .credentials_provider(Credentials::new("test", "test", None, None, "test"))
-                    .retry_config(RetryConfig::disabled())
-                    .build(),
-            ),
-            updates: Mutex::new(()),
-        };
-        let site = SiteId::try_from("one".to_owned())?;
-        let name = EventName::try_from("Purchase".to_owned())?;
-        let steps = |page: &str| vec![Step::Page(page.into()), Step::Page("/done".into())];
-        assert!(matches!(
-            registry
-                .set_funnel(&site, &name, Some(steps("/cart")), None)
-                .await,
-            Ok(true)
-        ));
-        let mut external = registry.snapshot().ordered().to_vec();
-        assert_eq!(external[0].funnels[0].steps, steps("/cart"));
-        external[0].funnels[0].steps = steps("/checkout");
-        *stored.lock().unwrap() = serde_json::to_vec(&external)?;
-        assert!(matches!(
-            registry
-                .set_funnel(&site, &name, None, Some(&steps("/cart")))
-                .await,
-            Err(CreateError::Conflict(_))
-        ));
-        assert_eq!(
-            registry.snapshot().ordered()[0].funnels[0].steps,
-            steps("/checkout")
-        );
-        task.abort();
-        Ok(())
-    }
-
     #[test]
     fn concurrent_changes_reject_stale_edits_and_allow_retries() {
         let first = Funnel {

@@ -126,7 +126,6 @@ impl Drop for TemporaryCatalog {
 }
 
 pub struct CatalogCheckpoint {
-    pub journal: crate::ingest_journal::Journal,
     client: Client,
     bucket: String,
     archive: String,
@@ -162,19 +161,13 @@ impl CatalogCheckpoint {
             !data_prefix.is_empty(),
             "catalog checkpoints require a dedicated S3 archive prefix"
         );
-        let bucket = config
-            .data_path
-            .host_str()
-            .context("missing archive bucket")?
-            .to_owned();
         let mut checkpoint = Self {
-            journal: crate::ingest_journal::Journal::new(
-                client.clone(),
-                bucket.clone(),
-                &data_prefix,
-            ),
             client,
-            bucket,
+            bucket: config
+                .data_path
+                .host_str()
+                .context("missing archive bucket")?
+                .to_owned(),
             archive: config.data_path.as_str().to_owned(),
             prefix: format!("{data_prefix}/_bucketstream/catalog-v1/"),
             data_prefix,

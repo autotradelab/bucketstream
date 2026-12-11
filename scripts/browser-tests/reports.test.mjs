@@ -200,18 +200,3 @@ test("an open Netherlands popup advances with the headline on dashboard refresh"
   await expectCounts(page, after)
   assert.deepEqual(await page.evaluate(() => window.reportHistory), [before, after])
 })
-
-test("a gateway sign-in redirect clears the previously visible dashboard", async t => {
-  const page = await openPage(t)
-  await page.goto(`${dashboard}/?site=one.test&range=7d&view=compact`)
-  const breakdowns = page.getByRole("heading", { name: "Traffic breakdowns" })
-  await breakdowns.waitFor()
-
-  await page.route("**/api/v1/sites/one.test/dashboard?*", route =>
-    route.fulfill({ status: 302, headers: { Location: `${dashboard}/sign-in` } }),
-  )
-  await page.getByRole("button", { name: "Refresh", exact: true }).click()
-  await page.getByText("Dashboard access was denied. Sign in again and reload.", { exact: true }).waitFor()
-  assert.equal(await breakdowns.count(), 0)
-  assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0)
-})

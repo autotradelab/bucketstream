@@ -1,9 +1,4 @@
-Run exactly one writer per archive. Do not scale above one replica.
-{{ if .Values.persistence.ephemeral -}}
-Pod storage is temporary. A replacement restores the catalog and pending events from S3.
-{{ else -}}
-The data PVC is retained when the release is removed.
-{{ end -}}
+Bucketstream uses one writer and a retained PVC. Do not scale above one replica.
 Collector: {{ include "bucketstream.name" . }}-collector:80 -> 8080
 Dashboard: {{ include "bucketstream.name" . }}-dashboard:80 -> 8081
 Protect dashboard access with your ingress authentication or access gateway.

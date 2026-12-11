@@ -93,86 +93,65 @@ pub fn start(
             let _process_lock = process_lock;
             let mut lake = None;
             let mut last_compaction = Instant::now();
-            let mut next_flush =
-                Instant::now() + first_drain_delay(&spool_path, writer.config.interval);
-            let mut retention = DailyTask::new();
-            let mut cleanup = DailyTask::new();
-            let spool_drained = 'worker: loop {
-                // A long archive interval must not stall either maintenance task.
-                let wait = worker_wait(
-                    next_flush.saturating_duration_since(Instant::now()),
-                    maintenance_enabled,
-                );
-                match commands.recv_timeout(wait) {
+            let mut next_flush = Instant::now() + writer.config.interval;
+            let mut retention_done_before = 0;
+            let mut next_retention_attempt = Instant::now();
+            let spool_drained = loop {
+                match commands.recv_timeout(next_flush.saturating_duration_since(Instant::now())) {
                     Ok(spool_drained) => break spool_drained,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
-                if Instant::now() >= next_flush {
-                    next_flush = Instant::now() + writer.config.interval;
-                    let result = crate::metrics::operation("archive_drain", || -> Result<()> {
-                        let local = spool::open(&spool_path)?;
-                        let lake = open_writer(&writer, &mut lake)?;
-                        drain_pending(&local, lake, &mut checkpoint)?;
-                        Ok(())
-                    });
-                    if let Err(error) = result {
-                        eprintln!("archive will retry: {error:#}");
-                        lake = None;
-                        next_flush = next_flush.min(Instant::now() + Duration::from_secs(60));
-                    }
+                next_flush = Instant::now() + writer.config.interval;
+                let result = crate::metrics::operation("archive_drain", || -> Result<()> {
+                    let local = spool::open(&spool_path)?;
+                    let lake = open_writer(&writer, &mut lake)?;
+                    drain_pending(&local, lake, &mut checkpoint)?;
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    eprintln!("archive will retry: {error:#}");
+                    lake = None;
                 }
-                // Check between expensive operations so a queued shutdown always
-                // takes priority over starting the next maintenance operation.
-                macro_rules! check_shutdown {
-                    () => {
-                        match commands.try_recv() {
-                            Ok(spool_drained) => break 'worker spool_drained,
-                            Err(mpsc::TryRecvError::Disconnected) => return,
-                            Err(mpsc::TryRecvError::Empty) => {}
-                        }
-                    };
+                match commands.try_recv() {
+                    Ok(spool_drained) => break spool_drained,
+                    Err(mpsc::TryRecvError::Disconnected) => return,
+                    Err(mpsc::TryRecvError::Empty) => {}
                 }
-                check_shutdown!();
                 let utc_day = UnixSecond::now().0.div_euclid(UTC_DAY_SECONDS) * UTC_DAY_SECONDS;
                 let cutoff = |days| (days > 0).then(|| utc_day - i64::from(days) * UTC_DAY_SECONDS);
                 let rollup_before = cutoff(writer.config.retention_days);
                 let discard_before = cutoff(writer.config.history_retention_days);
-                // One day per pass bounds catch-up work between drain and shutdown checks.
-                if (rollup_before.is_some() || discard_before.is_some()) && retention.due(utc_day) {
-                    let result =
-                        crate::metrics::operation("archive_retention", || -> Result<bool> {
-                            let connection = open_writer(&writer, &mut lake)?;
-                            let retained = retain_day(
-                                connection,
-                                rollup_before,
-                                discard_before,
-                                &writer.retention_commit,
-                            )?;
-                            if retained && let Some(checkpoint) = &mut checkpoint {
-                                checkpoint.sync(connection, watermark(connection)?)?;
-                            }
-                            Ok(retained)
-                        });
-                    match result {
+                if let Some(connection) = &mut lake
+                    && maintenance_enabled
+                    && utc_day > retention_done_before
+                    && Instant::now() >= next_retention_attempt
+                {
+                    match crate::metrics::operation("archive_retention", || -> Result<bool> {
+                        let retained = retain_day(
+                            connection,
+                            rollup_before,
+                            discard_before,
+                            &writer.retention_commit,
+                        )?;
+                        if retained && let Some(checkpoint) = &mut checkpoint {
+                            checkpoint.sync(connection, watermark(connection)?)?;
+                        }
+                        Ok(retained)
+                    }) {
                         Ok(true) => {}
-                        Ok(false) => retention.done(utc_day),
+                        Ok(false) => match crate::metrics::operation("archive_cleanup", || {
+                            clean_retention_files(connection, checkpoint.as_mut())
+                        }) {
+                            Ok(()) => retention_done_before = utc_day,
+                            Err(error) => {
+                                eprintln!("archive file cleanup will retry: {error:#}");
+                                next_retention_attempt = Instant::now() + Duration::from_secs(900);
+                            }
+                        },
                         Err(error) => {
                             eprintln!("archive retention will retry: {error:#}");
-                            retention.retry();
-                            lake = None;
-                        }
-                    }
-                }
-                if maintenance_enabled && cleanup.due(utc_day) {
-                    check_shutdown!();
-                    match crate::metrics::operation("archive_cleanup", || {
-                        clean_retention_files(open_writer(&writer, &mut lake)?, checkpoint.as_mut())
-                    }) {
-                        Ok(()) => cleanup.done(utc_day),
-                        Err(error) => {
-                            eprintln!("archive file cleanup will retry: {error:#}");
-                            cleanup.retry();
+                            next_retention_attempt = Instant::now() + Duration::from_secs(900);
                             lake = None;
                         }
                     }
@@ -183,7 +162,6 @@ pub fn start(
                         .compaction_interval
                         .is_some_and(|interval| last_compaction.elapsed() >= interval)
                 {
-                    check_shutdown!();
                     last_compaction = Instant::now();
                     if let Err(error) =
                         crate::metrics::operation("archive_compact", || -> Result<()> {
@@ -216,48 +194,6 @@ pub fn start(
             let _ = done.send(result);
         })?;
     Ok((archive, Shutdown { stop, finished }))
-}
-
-fn first_drain_delay(spool_path: &std::path::Path, interval: Duration) -> Duration {
-    if spool::has_pending_capacity(spool_path).unwrap_or(false) {
-        interval
-    } else {
-        Duration::ZERO
-    }
-}
-
-fn worker_wait(until_flush: Duration, maintenance_enabled: bool) -> Duration {
-    if maintenance_enabled {
-        until_flush.min(Duration::from_secs(60))
-    } else {
-        until_flush
-    }
-}
-
-struct DailyTask {
-    completed: Option<i64>,
-    next_attempt: Instant,
-}
-
-impl DailyTask {
-    fn new() -> Self {
-        Self {
-            completed: None,
-            next_attempt: Instant::now(),
-        }
-    }
-
-    fn due(&self, day: i64) -> bool {
-        self.completed.is_none_or(|last| day > last) && Instant::now() >= self.next_attempt
-    }
-
-    fn done(&mut self, day: i64) {
-        self.completed = Some(day);
-    }
-
-    fn retry(&mut self) {
-        self.next_attempt = Instant::now() + Duration::from_secs(900);
-    }
 }
 
 fn archive_maintenance_enabled(config: &ArchiveConfig) -> bool {
@@ -317,9 +253,6 @@ fn drain_pending(
             flush_batch(local, lake, &events, last, checkpoint.as_mut())
         })?;
         cursor = last;
-    }
-    if let Some(checkpoint) = checkpoint {
-        checkpoint.journal.clean(cursor);
     }
     Ok(())
 }
@@ -882,77 +815,6 @@ fn sql_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn full_restored_spool_is_reclaimed_before_a_long_first_interval() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("startup-{}.sqlite", uuid::Uuid::new_v4()));
-        let db = spool::open(&path)?;
-        db.execute_batch("CREATE TABLE pending (seq INTEGER PRIMARY KEY AUTOINCREMENT)")?;
-        let limit = crate::config::MAX_PENDING_EVENTS;
-        db.execute(
-            "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?1)
-             INSERT INTO pending SELECT n FROM seq",
-            [limit],
-        )?;
-        assert!(!spool::has_pending_capacity(&path)?);
-        // Simulate a crash after archival but before SQLite reclamation.
-        let lake = Connection::open_in_memory()?;
-        lake.execute_batch(
-            "CREATE SCHEMA archive; CREATE TABLE archive.ingest_commits (last_seq BIGINT)",
-        )?;
-        lake.execute("INSERT INTO archive.ingest_commits VALUES (?)", [limit])?;
-        let mut config = Archive::for_test(None)?.config;
-        config.interval = Duration::from_secs(3600);
-        let (_archive, shutdown) = start(
-            PathBuf::new(),
-            path.clone(),
-            config,
-            Arc::new(File::open(&path)?),
-            lake,
-            None,
-        )?;
-        let (done, drained) = oneshot::channel();
-        let result = tokio::time::timeout(Duration::from_secs(5), async {
-            while !spool::has_pending_capacity(&path).unwrap_or(false) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await;
-        done.send(()).unwrap();
-        shutdown.flush(drained).await?;
-        drop(db);
-        std::fs::remove_file(path)?;
-        result?;
-        Ok(())
-    }
-
-    #[test]
-    fn daily_cleanup_continues_while_retention_catches_up() {
-        let mut retention = DailyTask::new();
-        let mut cleanup = DailyTask::new();
-        let mut backlog = 5;
-        let mut cleanups = 0;
-        let interval = Duration::from_secs(86_400);
-        for day in 1..=3 {
-            backlog += 1;
-            for _ in 0..interval.as_secs() / worker_wait(interval, true).as_secs() {
-                if retention.due(day) {
-                    if backlog == 0 {
-                        retention.done(day);
-                    } else {
-                        backlog -= 1;
-                    }
-                }
-                if cleanup.due(day) {
-                    cleanups += 1;
-                    cleanup.done(day);
-                }
-            }
-            assert_eq!(backlog, 0);
-            assert_eq!(cleanups, day);
-        }
-        assert_eq!(worker_wait(interval, false), interval);
-    }
 
     #[test]
     fn compaction_alone_schedules_cleanup_for_a_local_catalog() -> Result<()> {
