@@ -84,6 +84,7 @@ pub fn start(
         retention_commit: RwLock::new(()),
     });
     let writer = Arc::clone(&archive);
+    let maintenance_enabled = archive_maintenance_enabled(&writer.config);
     let (stop, commands) = mpsc::channel::<oneshot::Receiver<()>>();
     let (done, finished) = oneshot::channel();
     thread::Builder::new()
@@ -122,9 +123,7 @@ pub fn start(
                 let rollup_before = cutoff(writer.config.retention_days);
                 let discard_before = cutoff(writer.config.history_retention_days);
                 if let Some(connection) = &mut lake
-                    && (rollup_before.is_some()
-                        || discard_before.is_some()
-                        || (checkpoint.is_some() && writer.config.compaction_interval.is_some()))
+                    && maintenance_enabled
                     && utc_day > retention_done_before
                     && Instant::now() >= next_retention_attempt
                 {
@@ -195,6 +194,12 @@ pub fn start(
             let _ = done.send(result);
         })?;
     Ok((archive, Shutdown { stop, finished }))
+}
+
+fn archive_maintenance_enabled(config: &ArchiveConfig) -> bool {
+    config.retention_days > 0
+        || config.history_retention_days > 0
+        || config.compaction_interval.is_some()
 }
 
 pub struct Shutdown {
@@ -810,6 +815,20 @@ fn sql_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compaction_alone_schedules_cleanup_for_a_local_catalog() -> Result<()> {
+        let mut archive = Archive::for_test(None)?;
+        assert!(!archive_maintenance_enabled(&archive.config));
+
+        archive.config.compaction_interval = Some(Duration::from_secs(900));
+        assert!(archive_maintenance_enabled(&archive.config));
+
+        archive.config.compaction_interval = None;
+        archive.config.history_retention_days = 7;
+        assert!(archive_maintenance_enabled(&archive.config));
+        Ok(())
+    }
 
     #[test]
     fn poisoned_archive_locks_return_errors() -> Result<()> {

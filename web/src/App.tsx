@@ -36,7 +36,14 @@ import {
 } from "./lib/api"
 import { useBranding } from "./lib/branding"
 import { type DashboardView, dashboardHref, dashboardSearch } from "./lib/dashboard-search"
-import { formatRange, makeRange, number, type Preset, presets } from "./lib/range"
+import {
+  formatRange,
+  makeRange,
+  number,
+  type Preset,
+  presets,
+  rollingReportRefreshMs,
+} from "./lib/range"
 import {
   dashboardKey,
   dashboardQueryOptions,
@@ -99,7 +106,7 @@ export default function App() {
     const timer =
       range.interval === "day"
         ? window.setTimeout(resume, Date.parse(range.to) - Date.now())
-        : undefined
+        : window.setTimeout(resume, rollingReportRefreshMs)
     return () => {
       document.removeEventListener("visibilitychange", resume)
       window.clearTimeout(timer)

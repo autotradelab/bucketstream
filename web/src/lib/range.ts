@@ -9,6 +9,7 @@ export const presets = [
 export type Preset = (typeof presets)[number]
 
 const day = 86_400_000
+export const rollingReportRefreshMs = 60_000
 const dateLabel = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" })
 const hourLabel = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",

@@ -2,6 +2,8 @@
 
 **Self-hosted web analytics in one container, with history stored as Parquet in your own S3-compatible bucket.** Add a browser script to see which pages get traffic, where visitors come from, and which sessions reach goals like signup.
 
+Bucketstream was vibe-coded with AI assistance.
+
 Country reports use the bundled **DB-IP Country Lite snapshot from December 2026**, licensed under CC BY 4.0. [IP Geolocation by DB-IP](https://db-ip.com/) · [Dataset notice and checksums](vendor/db-ip/README.md)
 
 Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).

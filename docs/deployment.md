@@ -125,6 +125,8 @@ With site administration enabled, anyone admitted to the dashboard can add sites
 
 Keep the SQLite spool and DuckLake catalog together on persistent storage across restarts. The spool can hold acknowledged events still waiting for S3, and the catalog tracks the active Parquet files. DuckLake compaction merges adjacent files into larger files. Superseded S3 objects remain available to older snapshots until a separate retention and cleanup policy removes them.
 
+Bucketstream schedules cleanup when compaction is enabled, including when you keep the catalog on local storage with S3 checkpoints disabled. Grant the writer `s3:DeleteObject` on the archive prefix for this cleanup.
+
 On `SIGTERM`, the collector closes admission and fails readiness. The server finishes queued SQLite writes and attempts a final archive flush. If S3 is unavailable or the flush times out, restart with the same volume to recover pending events. Configure the Kubernetes termination grace period above the flush budget plus five seconds for HTTP shutdown. The chart defaults to 35 seconds. Expect a brief service gap during a single-replica rollout. [Kubernetes pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)
 
 DuckDB uses a 768 MiB buffer manager budget and two execution threads per Bucketstream process. Queries can spill up to 4 GiB to `duckdb-temp` inside the data directory. The DuckDB budget covers managed buffers. Container memory also includes other query allocations and the rest of the server.

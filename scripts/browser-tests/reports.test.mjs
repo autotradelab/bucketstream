@@ -63,6 +63,25 @@ test("tracker loads and posts without the page URL in Referer while retaining Or
   }
 })
 
+test("the open 24-hour report advances without navigation", async t => {
+  const page = await openPage(t)
+  await page.clock.install({ time: new Date() })
+  const initial = page.waitForResponse("**/api/v1/sites/one.test/dashboard?*")
+  await page.goto(`${dashboard}/?site=one.test&range=24h&view=compact`)
+  const first = new URL((await initial).url()).searchParams
+  await page.getByText("Pageviews", { exact: true }).first().waitFor()
+  await page.waitForFunction(() => document.visibilityState === "visible")
+  const advanced = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === "/api/v1/sites/one.test/dashboard" &&
+      url.searchParams.get("to") > first.get("to")
+  })
+  await page.clock.fastForward(61_000)
+  const second = new URL((await advanced).url()).searchParams
+  assert.ok(Date.parse(second.get("to")) - Date.parse(first.get("to")) >= 60_000)
+  assert.equal(Date.parse(second.get("to")) - Date.parse(second.get("from")), 86_400_000)
+})
+
 test("new overview cards open with current rolling dates and full site settings", async t => {
   const page = await openPage(t)
   const now = Date.now()

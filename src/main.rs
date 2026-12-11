@@ -130,6 +130,7 @@ async fn serve() -> Result<()> {
         report_cache: Default::default(),
         sites,
         spool_path,
+        readiness_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         ingest: ingest_writer,
         ignore_ips: config.ignore_ips,
         cors_max_age: config.cors_max_age,

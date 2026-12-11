@@ -3,7 +3,7 @@
 use super::{State, json_error};
 use crate::{
     model::{EventName, Hostname, SiteId},
-    site_manifest,
+    site_manifest, spool,
 };
 use actix_web::{
     HttpResponse,
@@ -19,6 +19,65 @@ pub(super) async fn list_sites(state: web::Data<State>) -> HttpResponse {
 }
 
 pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
+    if !state.ingest.is_open() {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
+    }
+    let Ok(permit) = state.readiness_slots.clone().try_acquire_owned() else {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "readiness check is busy");
+    };
+    let path = state.spool_path.clone();
+    let capacity = web::block(move || {
+        let _permit = permit;
+        spool::has_pending_capacity(&path)
+    })
+    .await
+    .ok()
+    .and_then(Result::ok);
+    if !state.ingest.is_open() {
+        return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
+    }
+    pending_capacity_response(capacity)
+}
+
+fn pending_capacity_response(capacity: Option<bool>) -> HttpResponse {
+    match capacity {
+        Some(true) => HttpResponse::NoContent().finish(),
+        Some(false) => json_error(StatusCode::SERVICE_UNAVAILABLE, "collector spool is full"),
+        None => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "collector spool is unavailable",
+        ),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn collector_readiness_recovers_after_reclaiming_a_full_spool() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!(
+        "bucketstream-ready-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let result = (|| -> anyhow::Result<()> {
+        let db = rusqlite::Connection::open(&path)?;
+        db.execute_batch("CREATE TABLE pending (seq INTEGER PRIMARY KEY)")?;
+        db.execute(
+            "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?1)
+             INSERT INTO pending SELECT n FROM seq",
+            [crate::config::MAX_PENDING_EVENTS],
+        )?;
+        let response = || pending_capacity_response(spool::has_pending_capacity(&path).ok());
+        assert_eq!(response().status(), StatusCode::SERVICE_UNAVAILABLE);
+        spool::reclaim(&db, crate::model::Sequence(1))?;
+        assert_eq!(response().status(), StatusCode::NO_CONTENT);
+        Ok(())
+    })();
+    let removed = std::fs::remove_file(path);
+    result?;
+    removed?;
+    Ok(())
+}
+
+pub(super) async fn admin_readiness(state: web::Data<State>) -> HttpResponse {
     if state.ingest.is_open() {
         HttpResponse::NoContent().finish()
     } else {

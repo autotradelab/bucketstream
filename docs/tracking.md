@@ -32,7 +32,7 @@ Funnel reports evaluate up to 250,000 matching session-linked events and four mi
 | --- | --- | --- |
 | Collector | `GET /tracker.js` | Standalone browser tracker. |
 | Collector | `POST /api/event` | Record a pageview or custom event. |
-| Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether ingestion is open. |
+| Collector | `GET /healthz`, `GET /readyz` | Check HTTP liveness and whether the collector's spool is open and has room for events. |
 | Dashboard | `GET /api/v1/sites` | List configured sites and hostnames in manifest order. |
 | Dashboard | `GET /api/v1/tracking-setup` | Public collector URL for the installation snippet, if configured. |
 | Dashboard | `GET /api/v1/overview` | Return site identities and traffic reports together for all websites. |

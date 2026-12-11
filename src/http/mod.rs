@@ -32,6 +32,7 @@ pub(crate) struct State {
     pub(crate) report_cache: report_cache::ReportCache,
     pub(crate) sites: site_manifest::Registry,
     pub(crate) spool_path: PathBuf,
+    pub(crate) readiness_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub(crate) ingest: spool::Ingest,
     pub(crate) ignore_ips: Vec<IpNetwork>,
     pub(crate) cors_max_age: Option<u32>,
@@ -153,7 +154,7 @@ pub(crate) fn configure_dashboard(
                 .wrap(actix_web::middleware::from_fn(sites::admit_write))
                 .app_data(admin_json(config::MAX_JSON_BODY_BYTES))
                 .wrap(DefaultHeaders::new().add((header::CACHE_CONTROL, "private, no-store")))
-                .route("/sites", web::get().to(readiness))
+                .route("/sites", web::get().to(sites::admin_readiness))
                 .route("/sites", web::post().to(create_site))
                 .service(
                     web::resource("/sites/{site}/funnels")

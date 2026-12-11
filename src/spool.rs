@@ -3,6 +3,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex},
     thread,
+    time::Duration,
 };
 
 use anyhow::Result;
@@ -40,6 +41,16 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     db.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
     db.pragma_update(None, "synchronous", "FULL")?;
     Ok(db)
+}
+
+pub(crate) fn has_pending_capacity(path: &Path) -> rusqlite::Result<bool> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(100))?;
+    db.query_row(
+        "SELECT count(*) < ?1 FROM pending",
+        [MAX_PENDING_EVENTS],
+        |row| row.get(0),
+    )
 }
 
 pub struct Ingest(Mutex<Option<mpsc::Sender<Submission>>>);
