@@ -19,6 +19,8 @@ ruby -ryaml -e '
   end
   ingresses = docs.select { |doc| doc["kind"] == "Ingress" }
   abort "expected only a collector ingress" unless ingresses.map { |doc| doc.dig("metadata", "name") } == ["bucketstream-bucketstream-collector"]
+  abort "production example must leave the ingress class unset" if ingresses.first.fetch("spec").key?("ingressClassName")
+  abort "production example must not install controller-specific middleware" if docs.any? { |doc| doc["kind"] == "Middleware" }
   paths = ingresses.first.dig("spec", "rules", 0, "http", "paths")
   abort "collector ingress must expose only exact event and tracker paths" unless paths.map { |route| route.values_at("path", "pathType") }.sort == [["/api/event", "Exact"], ["/tracker.js", "Exact"]]
   abort "collector ingress must use the collector service" unless paths.all? { |route| route.dig("backend", "service", "name") == "bucketstream-bucketstream-collector" }
@@ -30,7 +32,16 @@ ruby -ryaml -e '
   paths = ingress.dig("spec", "rules", 0, "http", "paths")
   abort "ingest-only ingress must expose only the exact event path" unless paths.map { |route| route.values_at("path", "pathType") } == [["/api/event", "Exact"]]
 ' <<<"$ingest_only"
-rendered="$(helm template bucketstream "$chart" -f "$values" --set dashboard.ingress.enabled=true)"
+rendered="$(helm template bucketstream "$chart" -f "$values" \
+  --set dashboard.ingress.enabled=true \
+  --set collector.ingress.className=public-edge \
+  --set dashboard.ingress.className=private-edge)"
+ruby -ryaml -e '
+  ingresses = YAML.load_stream(STDIN.read).select { |doc| doc["kind"] == "Ingress" }
+  classes = ingresses.to_h { |doc| [doc.dig("metadata", "name"), doc.dig("spec", "ingressClassName")] }
+  expected = {"bucketstream-bucketstream-collector"=>"public-edge", "bucketstream-bucketstream-dashboard"=>"private-edge"}
+  abort "collector and dashboard must accept independent ingress classes" unless classes == expected
+' <<<"$rendered"
 for expected in 'kind: StatefulSet' 'replicas: 1' 'BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"' 'targetPort: dashboard' 'targetPort: collector' 'checksum/config:'; do
   grep -Fq "$expected" <<<"$rendered"
 done
@@ -46,7 +57,6 @@ grep -Fq 'BUCKETSTREAM_CLIENT_IP_HEADER: "x-real-ip"' <<<"$rendered"
 grep -Fq 'automountServiceAccountToken: false' <<<"$rendered"
 grep -Fq 'readOnlyRootFilesystem: true' <<<"$rendered"
 grep -Fq 'mountPath: /tmp' <<<"$rendered"
-test "$(grep -c '^kind: Ingress$' <<<"$rendered")" -eq 2
 if grep -q 'storageClassName:' <<<"$rendered"; then
   echo 'default storage class should be omitted' >&2; exit 1
 fi
@@ -54,6 +64,9 @@ retained="$(helm template bucketstream "$chart" -f "$values" \
   --set persistence.ephemeral=false --set persistence.storageClass=fast --set serviceAccount.create=false \
   --set serviceAccount.name=workload-identity \
   --set collector.ingress.enabled=false --set dashboard.ingress.enabled=false)"
+if grep -q '^kind: Ingress$' <<<"$retained"; then
+  echo 'disabling both ingresses must allow external routing without chart ingress resources' >&2; exit 1
+fi
 for expected in 'whenDeleted: Retain' 'whenScaled: Retain' 'volumeClaimTemplates:' 'storageClassName: "fast"' 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"'; do
   grep -Fq "$expected" <<<"$retained"
 done

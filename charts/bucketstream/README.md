@@ -45,8 +45,11 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
    `serviceAccount.automountServiceAccountToken: true`.
 
 4. Copy `values-production.example.yaml` to your deployment repo and replace the
-   image tag, bucket, ingress class, and hostnames. Provision DNS and TLS secrets
-   using your cluster's normal certificate process. Protect the entire dashboard
+   image tag, bucket, and hostnames. Set `collector.ingress.className` and
+   `dashboard.ingress.className` independently for the ingresses you enable.
+   Leave a class empty to use the cluster's default IngressClass.
+   Provision DNS and TLS secrets using your cluster's normal certificate process.
+   Protect the entire dashboard
    hostname with your own authentication and authorization, such as OAuth2 Proxy
    or Cloudflare Access, before enabling its
    ingress. Restrict direct access to the dashboard Service and Pod port to the
@@ -55,7 +58,7 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
    report APIs. Site administration defaults to disabled. Enable it only if
    everyone who can reach the admin API is authorized to administer sites.
 
-   For the built-in Traefik JWT middleware, enable both `dashboard.ingress.enabled`
+   For the optional Traefik JWT middleware, enable both `dashboard.ingress.enabled`
    and `dashboard.access.enabled`. Set `dashboard.ingress.className` to your
    Traefik IngressClass. If it has a custom name, set
    `dashboard.access.traefikIngressClass` to the same name. The Traefik controller
@@ -77,8 +80,9 @@ helm upgrade --install bucketstream ./charts/bucketstream \
 
 This release's services are `bucketstream-bucketstream-collector:80` (target 8080)
 and `bucketstream-bucketstream-dashboard:80` (target 8081). You can route to them
-with your existing Gateway or ingress configuration instead of enabling chart
-ingresses. Default values expose neither service outside the cluster.
+with your own Gateway API routes, Ingress, or reverse proxy. When bringing your
+own routing, set both `collector.ingress.enabled` and `dashboard.ingress.enabled`
+to `false`. The chart's default values expose neither service outside the cluster.
 
 When enabled, the collector ingress matches only the exact paths `/api/event`
 and `/tracker.js`. Set `collector.ingress.serveTracker: false` if you host the

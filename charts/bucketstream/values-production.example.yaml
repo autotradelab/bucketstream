@@ -13,7 +13,7 @@ sites:
 collector:
   ingress:
     enabled: true
-    className: traefik # Replace with your cluster's class
+    className: "" # Set your IngressClass, or leave empty if the cluster has a default.
     host: collect.example.com
     tls:
       - secretName: bucketstream-collector-tls
@@ -21,7 +21,7 @@ collector:
 dashboard:
   ingress:
     enabled: false # Enable after configuring dashboard authentication and restricting direct access.
-    className: traefik
+    className: "" # Set your IngressClass, or leave empty if the cluster has a default.
     host: analytics.example.com
     # Add your ingress authentication annotations or protect this hostname
     # with your existing access gateway before enabling.
