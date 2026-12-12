@@ -118,8 +118,7 @@ async fn serve() -> Result<()> {
     if let Some(checkpoint) = &mut checkpoint {
         checkpoint.save(&connection, archived).await?;
     }
-    let (ingest_writer, spool_drained) =
-        spool::start(&spool_path, process_lock.clone(), archived, &connection)?;
+    let spool_db = spool::initialize(&spool_path, archived, &connection)?;
     let (archive, archive_shutdown) = archive::start(
         data_dir,
         spool_path.clone(),
@@ -127,6 +126,11 @@ async fn serve() -> Result<()> {
         process_lock.clone(),
         connection,
         checkpoint,
+    )?;
+    let (ingest_writer, spool_drained) = spool::start_writer(
+        spool_db,
+        process_lock.clone(),
+        archive_shutdown.batch_trigger(),
     )?;
     let data = web::Data::new(State {
         report_cache: Default::default(),

@@ -58,6 +58,8 @@ Use `-events=0` for ingest only or `-duration=0` for reports only. Run the bench
 
 ## Comparing 30-second and 1-second flushes
 
+These historical results predate early flushes when a batch fills. Current runs use the configured interval and also wake the worker at the batch threshold.
+
 On December 11, 2026, we ran the same release image from `6d2f9bf` twice on an Apple M1 Pro. Docker provided 10 CPUs and 11.7 GiB of memory. Each run started with an empty SQLite spool and a fresh RustFS bucket. Checkpoints were enabled. Compaction, retention and IP rate limiting were disabled. We ran the one-second test first. [Raw measurements](results/flush-intervals-2026-12-11.json)
 
 ### Ingestion under continuous load

@@ -3,17 +3,18 @@ use super::{
     recovery::{PENDING_SCHEMA, ensure_pending_index, seed_live_counts},
     retries::{RETRY_WINDOW_SECONDS, fingerprint, prune_retry_index, seed_retry_index},
     sessions::{assign_session, infer_session},
-    writer::start_writer,
 };
+use crate::model::Sequence;
 use crate::{
     config::UTC_DAY_SECONDS,
     model::{EventId, EventName, SiteId, Sites, UnixSecond},
     telemetry::{Collector, Input},
 };
 use actix_web::test::TestRequest;
+use anyhow::Result;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{fs::File, time::Duration};
 use url::Url;
 
 fn empty_archive() -> Result<duckdb::Connection> {
@@ -68,7 +69,11 @@ fn writer_recovers_from_sqlite_full_without_incoming_traffic() -> Result<()> {
     local.pragma_update(None, "page_size", 1024)?;
     local.execute_batch("CREATE TABLE filler (data BLOB)")?;
     let lock = Arc::new(File::open(&path)?);
-    let (ingest, drained) = start(&path, lock.clone(), Sequence(0), &empty_archive()?)?;
+    let (ingest, drained) = start_writer(
+        initialize(&path, Sequence(0), &empty_archive()?)?,
+        lock.clone(),
+        |_, _| {},
+    )?;
     ingest.close();
     drained.blocking_recv()?;
     let db = open(&path)?;
@@ -77,12 +82,16 @@ fn writer_recovers_from_sqlite_full_without_incoming_traffic() -> Result<()> {
     db.pragma_update(None, "max_page_count", pages)?;
     let (mut request, answer) = test_pageview(UnixSecond::now())?;
     request.event.path = "/".repeat(2048);
-    let (writer, drained) = start_writer(db, lock)?;
+    let (committed, commits) = std::sync::mpsc::channel();
+    let (writer, drained) = start_writer(db, lock, move |before, after| {
+        committed.send((before, after)).unwrap();
+    })?;
     assert!(writer.is_writable());
     assert!(writer.try_send(request));
     assert!(matches!(answer.blocking_recv()?, Outcome::Unavailable));
     assert!(has_pending_capacity(&path)?);
     assert!(!writer.is_writable());
+    assert!(commits.try_recv().is_err());
     local.execute_batch("DROP TABLE filler")?;
     for _ in 0..100 {
         if writer.is_writable() {
@@ -96,6 +105,7 @@ fn writer_recovers_from_sqlite_full_without_incoming_traffic() -> Result<()> {
     let (request, answer) = test_pageview(UnixSecond::now())?;
     assert!(writer.try_send(request));
     assert!(matches!(answer.blocking_recv()?, Outcome::Stored));
+    assert_eq!(commits.try_recv()?, (0, 1));
     writer.close();
     drained.blocking_recv()?;
     assert_eq!(accepted_sequence(&local)?, Sequence(1));
@@ -114,7 +124,8 @@ fn retained_volume_keeps_daily_visitor_and_session_across_restarts() -> Result<(
         std::fs::create_dir_all(&directory)?;
         let path = directory.join("spool.sqlite");
         let lock = Arc::new(File::create(directory.join("lock"))?);
-        let (ingest, drained) = start(&path, lock, through, &archive)?;
+        let (ingest, drained) =
+            start_writer(initialize(&path, through, &archive)?, lock, |_, _| {})?;
         let (mut request, answer) = test_pageview(now)?;
         request.daily_visitor = crate::visitor::DailyKey::load(&directory, now)?.identify(
             now,

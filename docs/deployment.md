@@ -130,7 +130,9 @@ Use whole seconds from 1 to 86,400. The server reads the value at startup. For C
 
 Shorter intervals reduce the time events spend only on local disk. Longer intervals can reduce S3 writes at low traffic. Each pass splits the backlog into batches of up to 32,768 events by default. A batch can write several Parquet files and catalog objects, so the interval alone does not determine the request count.
 
-The spool holds up to 100,000 pending events. As a starting point, multiply peak events per second by the interval and leave room for traffic during uploads. At 5,000 events per second, an empty spool fills in 20 seconds without a drain. Monitor `bucketstream_spool_pending_events` and HTTP `503` responses under sustained traffic.
+A commit that brings the pending count to `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` wakes the archive worker early. At 5,000 events per second the default batch fills in about 6.6 seconds. After each pass the worker checks for another full batch, allowing shutdown and maintenance between passes. A restored full batch also triggers a pass on startup. Failed uploads retain their retry delay.
+
+The spool holds up to 100,000 pending events. Leave room above the batch size for incoming traffic during uploads. Monitor `bucketstream_spool_pending_events` and HTTP `503` responses under sustained traffic.
 
 ### Storage and shutdown
 

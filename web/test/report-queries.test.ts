@@ -179,3 +179,30 @@ test("reports use stable error codes and still handle message-only API responses
   await assert.rejects(request(), /Try again in 7 seconds/)
   await assert.rejects(request(), /Traffic breakdowns could not be calculated/)
 })
+
+test("dashboard counts and visitor rankings use distinct requests and cache keys", async (t) => {
+  const site = { id: "one", host: "one.test" }
+  const range = makeRange(presets[1])
+  const counts = dashboardQueryOptions(site, range, site.host)
+  const visitors = dashboardQueryOptions(site, range, site.host, "visitors")
+  assert.notDeepEqual(counts.queryKey, visitors.queryKey)
+  const data = {
+    data: { stats: { pageviews: 10 }, breakdowns: { sections: { pages: [{ count: 10 }], events: [] } } },
+  }
+  const placeholder = visitors.placeholderData(data, counts)
+  assert.equal(placeholder.data.stats.pageviews, 10)
+  assert.deepEqual(placeholder.data.breakdowns.sections.events, [])
+  assert.equal(placeholder.data.breakdowns.sections.pages, undefined)
+  assert.equal(visitors.placeholderData(data, dashboardQueryOptions(site, makeRange(presets[2]), site.host)), undefined)
+  const measures = []
+  t.mock.method(globalThis, "fetch", async (url) => {
+    measures.push(new URL(url, "https://example.test").searchParams.get("measure"))
+    return new Response(null, { status: 403 })
+  })
+  const client = new QueryClient()
+  for (const options of [counts, visitors]) {
+    await assert.rejects(client.fetchQuery(options), DashboardAccessDenied)
+  }
+  assert.deepEqual(measures, ["count", "visitors"])
+  client.clear()
+})

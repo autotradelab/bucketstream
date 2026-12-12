@@ -14,13 +14,17 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub(crate) fn has_pending_capacity(path: &Path) -> rusqlite::Result<bool> {
+    below_limit(path, MAX_PENDING_EVENTS)
+}
+
+pub(crate) fn below_limit(path: &Path, limit: i64) -> rusqlite::Result<bool> {
     let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_millis(100))?;
-    db.query_row(
-        "SELECT count(*) < ?1 FROM pending",
-        [MAX_PENDING_EVENTS],
-        |row| row.get(0),
-    )
+    Ok(pending_count(&db)? < limit)
+}
+
+pub(crate) fn pending_count(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("SELECT count(*) FROM pending", [], |row| row.get(0))
 }
 
 pub fn realtime(

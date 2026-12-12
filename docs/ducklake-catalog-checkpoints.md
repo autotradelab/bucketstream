@@ -2,7 +2,8 @@
 
 Run one writer per archive prefix. The collector returns `202` after committing
 events to temporary SQLite storage. By default the archive worker flushes
-every 30 seconds and publishes a catalog checkpoint to S3. A replacement
+every 30 seconds or when 32,768 events are pending, whichever comes first,
+and publishes a catalog checkpoint to S3. A replacement
 with empty storage restores the last published checkpoint. Losing local
 storage discards any newer events. The window can grow during an outage.
 

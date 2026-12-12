@@ -24,9 +24,10 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-pub(super) fn start_writer(
+pub(crate) fn start_writer(
     mut db: Connection,
     process_lock: Arc<File>,
+    on_commit: impl Fn(i64, i64) + Send + 'static,
 ) -> Result<(Ingest, oneshot::Receiver<()>)> {
     let (sender, mut receiver) = mpsc::channel::<Submission>(INGEST_QUEUE_CAPACITY);
     let writable = Arc::new(AtomicBool::new(true));
@@ -62,7 +63,8 @@ pub(super) fn start_writer(
                     anyhow::ensure!(writable.load(Ordering::Acquire), "writer unavailable");
                     Ok(commit(&mut db, &mut batch)?)
                 }) {
-                    Ok(outcomes) => {
+                    Ok((outcomes, before, after)) => {
+                        on_commit(before, after);
                         for outcome in &outcomes {
                             crate::metrics::ingest(match outcome {
                                 Outcome::Stored => "stored",
@@ -132,12 +134,14 @@ fn prune_expired(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn commit(db: &mut Connection, batch: &mut [Submission]) -> rusqlite::Result<Vec<Outcome>> {
+fn commit(
+    db: &mut Connection,
+    batch: &mut [Submission],
+) -> rusqlite::Result<(Vec<Outcome>, i64, i64)> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     prune_expired(&tx, UnixSecond::now().0)?;
-    let mut pending = tx.query_row("SELECT count(*) FROM pending", [], |row| {
-        row.get::<_, i64>(0)
-    })?;
+    let before = super::pending_count(&tx)?;
+    let mut pending = before;
     let mut outcomes = Vec::with_capacity(batch.len());
     for request in batch {
         let outcome = store(&tx, request, pending < MAX_PENDING_EVENTS)?;
@@ -147,7 +151,7 @@ fn commit(db: &mut Connection, batch: &mut [Submission]) -> rusqlite::Result<Vec
         outcomes.push(outcome);
     }
     tx.commit()?;
-    Ok(outcomes)
+    Ok((outcomes, before, pending))
 }
 
 fn store(
@@ -163,11 +167,10 @@ fn store(
 
     let hash = fingerprint(host, name, &event.path);
     let existing = tx
-        .query_row(
-            "SELECT fingerprint = ?3 FROM retry_ids WHERE site = ?1 AND event_id = ?2",
-            params![site, id, hash.as_slice()],
-            |row| row.get::<_, bool>(0),
-        )
+        .prepare_cached("SELECT fingerprint = ?3 FROM retry_ids WHERE site = ?1 AND event_id = ?2")?
+        .query_row(params![site, id, hash.as_slice()], |row| {
+            row.get::<_, bool>(0)
+        })
         .optional()?;
 
     match existing {
@@ -180,30 +183,37 @@ fn store(
     let telemetry = &mut request.telemetry;
     infer_session(tx, event, telemetry, request.daily_visitor)?;
     let details = encode(telemetry)?;
-    tx.execute(
-        "INSERT INTO pending (event_id,site,host,name,path,received_second,details) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![id, site, host, name, event.path, event.received.0, details],
-    )?;
-    tx.execute(
-        "INSERT INTO retry_ids VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
+    tx.prepare_cached(
+        "INSERT INTO pending (event_id,site,host,name,path,received_second,details)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+    )?
+    .execute(params![
+        id,
+        site,
+        host,
+        name,
+        event.path,
+        event.received.0,
+        details
+    ])?;
+    tx.prepare_cached("INSERT INTO retry_ids VALUES (?1, ?2, ?3, ?4, ?5)")?
+        .execute(params![
             site,
             id,
             hash.as_slice(),
             event.received.0,
             tx.last_insert_rowid()
-        ],
-    )?;
-    tx.execute(
+        ])?;
+    tx.prepare_cached(
         "INSERT INTO live_counts VALUES (?1,?2,?3,1,?4)
          ON CONFLICT(site,host,received_second) DO UPDATE SET
          events = events+1, pageviews = pageviews+excluded.pageviews",
-        params![
-            site,
-            host,
-            event.received.0,
-            i64::from(name == EventName::PAGEVIEW)
-        ],
-    )?;
+    )?
+    .execute(params![
+        site,
+        host,
+        event.received.0,
+        i64::from(name == EventName::PAGEVIEW)
+    ])?;
     Ok(Outcome::Stored)
 }

@@ -7,16 +7,11 @@ mod sessions;
 mod tests;
 mod writer;
 
-use crate::{
-    model::{Event, Sequence},
-    telemetry::Details,
-};
-use anyhow::Result;
-pub(crate) use queries::has_pending_capacity;
+use crate::{model::Event, telemetry::Details};
 pub use queries::{accepted_sequence, batch, open, realtime, reclaim};
+pub(crate) use queries::{below_limit, has_pending_capacity, pending_count};
+pub(crate) use recovery::initialize;
 use std::{
-    fs::File,
-    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -25,6 +20,7 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
+pub(crate) use writer::start_writer;
 
 #[derive(Debug)]
 pub enum Outcome {
@@ -104,16 +100,6 @@ impl Ingest {
             }
         }
     }
-}
-
-pub fn start(
-    path: &Path,
-    process_lock: Arc<File>,
-    archived: Sequence,
-    archive: &duckdb::Connection,
-) -> Result<(Ingest, oneshot::Receiver<()>)> {
-    let db = recovery::initialize(path, archived, archive)?;
-    writer::start_writer(db, process_lock)
 }
 
 fn encode(value: &impl serde::Serialize) -> rusqlite::Result<String> {

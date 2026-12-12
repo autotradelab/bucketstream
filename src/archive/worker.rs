@@ -22,6 +22,11 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+enum Command {
+    BatchReady,
+    Shutdown(oneshot::Receiver<()>),
+}
+
 pub fn start(
     data_dir: PathBuf,
     spool_path: PathBuf,
@@ -37,7 +42,7 @@ pub fn start(
         retention_commit: RwLock::new(()),
     });
     let writer = Arc::clone(&archive);
-    let (stop, commands) = mpsc::channel::<oneshot::Receiver<()>>();
+    let (sender, commands) = mpsc::channel();
     let (done, finished) = oneshot::channel();
     thread::Builder::new()
         .name("ducklake-archive".into())
@@ -70,14 +75,22 @@ pub fn start(
             drop(lake);
             let _ = done.send(result);
         })?;
-    Ok((archive, Shutdown { stop, finished }))
+    let threshold = i64::from(archive.config.tuning.batch_size);
+    Ok((
+        archive,
+        Shutdown {
+            sender,
+            finished,
+            threshold,
+        },
+    ))
 }
 
 // A disconnected command channel has no final drain to acknowledge.
 fn run_until_shutdown(
     writer: &Archive,
     spool_path: &std::path::Path,
-    commands: &mpsc::Receiver<oneshot::Receiver<()>>,
+    commands: &mpsc::Receiver<Command>,
     lake: &mut Option<Connection>,
     checkpoint: &mut Option<CatalogCheckpoint>,
 ) -> Option<oneshot::Receiver<()>> {
@@ -85,46 +98,58 @@ fn run_until_shutdown(
     let mut last_compaction = Instant::now();
     let mut catching_up = false;
     let tuning = writer.config.tuning;
-    let mut next_flush = Instant::now() + first_drain_delay(spool_path, writer.config.interval);
+    let threshold = i64::from(tuning.batch_size);
+    let mut schedule = FlushSchedule {
+        next: Instant::now() + first_drain_delay(spool_path, writer.config.interval, threshold),
+        retrying: false,
+    };
+    // Consume size notifications between expensive operations, giving any
+    // queued shutdown priority even when a batch became ready first.
+    macro_rules! check_commands {
+        ($wait:expr) => {{
+            let mut wait = $wait;
+            loop {
+                match commands.recv_timeout(wait) {
+                    Ok(Command::Shutdown(drained)) => return Some(drained),
+                    Ok(Command::BatchReady) => schedule.batch_ready(),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
+                }
+                wait = Duration::ZERO;
+            }
+        }};
+    }
     let mut retention = DailyTask::new();
     let mut cleanup = DailyTask::new();
     loop {
         // A long archive interval must not stall either maintenance task.
         let wait = worker_wait(
-            next_flush.saturating_duration_since(Instant::now()),
+            schedule.next.saturating_duration_since(Instant::now()),
             maintenance_enabled,
         );
-        match commands.recv_timeout(wait) {
-            Ok(spool_drained) => return Some(spool_drained),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-        if Instant::now() >= next_flush {
-            next_flush = Instant::now() + writer.config.interval;
-            let result = crate::metrics::operation("archive_drain", || -> Result<()> {
+        check_commands!(wait);
+        if Instant::now() >= schedule.next {
+            schedule.next = Instant::now() + writer.config.interval;
+            let result = crate::metrics::operation("archive_drain", || -> Result<bool> {
                 let local = spool::open(spool_path)?;
                 let lake = open_writer(writer, lake)?;
                 drain_pending(&local, lake, checkpoint, tuning.batch_size)?;
-                Ok(())
+                // New commits can keep the backlog above the threshold throughout
+                // a bounded pass, without another crossing to wake the worker.
+                Ok(spool::pending_count(&local)? >= threshold)
             });
-            if let Err(error) = result {
-                eprintln!("archive will retry: {error:#}");
-                *lake = None;
-                next_flush = next_flush.min(Instant::now() + Duration::from_secs(60));
+            schedule.retrying = result.is_err();
+            match result {
+                Ok(true) => schedule.batch_ready(),
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("archive will retry: {error:#}");
+                    *lake = None;
+                    schedule.next = schedule.next.min(Instant::now() + Duration::from_secs(60));
+                }
             }
         }
-        // Check between expensive operations so a queued shutdown always
-        // takes priority over starting the next maintenance operation.
-        macro_rules! check_shutdown {
-            () => {
-                match commands.try_recv() {
-                    Ok(spool_drained) => return Some(spool_drained),
-                    Err(mpsc::TryRecvError::Disconnected) => return None,
-                    Err(mpsc::TryRecvError::Empty) => {}
-                }
-            };
-        }
-        check_shutdown!();
+        check_commands!(Duration::ZERO);
         let utc_day = UnixSecond::now().0.div_euclid(UTC_DAY_SECONDS) * UTC_DAY_SECONDS;
         let cutoff = |days| (days > 0).then(|| utc_day - i64::from(days) * UTC_DAY_SECONDS);
         let rollup_before = cutoff(writer.config.retention_days);
@@ -155,7 +180,7 @@ fn run_until_shutdown(
             }
         }
         if maintenance_enabled && cleanup.due(utc_day) {
-            check_shutdown!();
+            check_commands!(Duration::ZERO);
             match crate::metrics::operation("archive_cleanup", || {
                 clean_retention_files(open_writer(writer, lake)?, checkpoint.as_mut())
             }) {
@@ -172,7 +197,7 @@ fn run_until_shutdown(
                 last_compaction.elapsed() >= compaction_delay(interval, catching_up)
             })
         {
-            check_shutdown!();
+            check_commands!(Duration::ZERO);
             if let Err(error) = crate::metrics::operation("archive_compact", || -> Result<()> {
                 catching_up = compact(connection, tuning)?;
                 if let Some(checkpoint) = checkpoint.as_mut() {
@@ -189,8 +214,21 @@ fn run_until_shutdown(
     }
 }
 
-fn first_drain_delay(spool_path: &std::path::Path, interval: Duration) -> Duration {
-    if spool::has_pending_capacity(spool_path).unwrap_or(false) {
+struct FlushSchedule {
+    next: Instant,
+    retrying: bool,
+}
+
+impl FlushSchedule {
+    fn batch_ready(&mut self) {
+        if !self.retrying {
+            self.next = Instant::now();
+        }
+    }
+}
+
+fn first_drain_delay(spool_path: &std::path::Path, interval: Duration, threshold: i64) -> Duration {
+    if spool::below_limit(spool_path, threshold).unwrap_or(false) {
         interval
     } else {
         Duration::ZERO
@@ -238,14 +276,25 @@ pub(super) fn archive_maintenance_enabled(config: &ArchiveConfig) -> bool {
 }
 
 pub struct Shutdown {
-    stop: mpsc::Sender<oneshot::Receiver<()>>,
+    sender: mpsc::Sender<Command>,
+    threshold: i64,
     finished: oneshot::Receiver<Result<()>>,
 }
 
 impl Shutdown {
+    pub fn batch_trigger(&self) -> impl Fn(i64, i64) + Send + 'static {
+        let commands = self.sender.clone();
+        let threshold = self.threshold;
+        move |before, after| {
+            if before < threshold && after >= threshold {
+                let _ = commands.send(Command::BatchReady);
+            }
+        }
+    }
+
     pub async fn flush(self, spool_drained: oneshot::Receiver<()>) -> Result<()> {
-        self.stop
-            .send(spool_drained)
+        self.sender
+            .send(Command::Shutdown(spool_drained))
             .context("archive worker stopped")?;
         self.finished
             .await
@@ -261,4 +310,39 @@ fn open_writer<'a>(
         *lake = Some(archive.connection()?);
     }
     lake.as_mut().context("archive writer is not initialized")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threshold_crossings_wake_once_and_respect_retry_deadlines() {
+        let (sender, commands) = mpsc::channel();
+        let (_, finished) = oneshot::channel();
+        let shutdown = Shutdown {
+            sender,
+            threshold: 10,
+            finished,
+        };
+        let notify = shutdown.batch_trigger();
+        notify(0, 9);
+        notify(9, 9);
+        assert!(commands.try_recv().is_err());
+        notify(9, 12);
+        notify(12, 15);
+        assert!(matches!(commands.try_recv(), Ok(Command::BatchReady)));
+        assert!(commands.try_recv().is_err());
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut schedule = FlushSchedule {
+            next: deadline,
+            retrying: true,
+        };
+        schedule.batch_ready();
+        assert_eq!(schedule.next, deadline);
+        schedule.retrying = false;
+        schedule.batch_ready();
+        assert!(schedule.next <= Instant::now());
+    }
 }

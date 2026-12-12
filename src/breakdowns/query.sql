@@ -1,7 +1,6 @@
 {events}
 {coverage_columns}
 {pageviews}
-{dimensions}
 session_pieces AS (
     SELECT host, session_id, seq AS first_seq, path AS entry, seq AS last_seq, path AS exit
     FROM pageviews
@@ -22,17 +21,10 @@ session_dimensions AS (
     FROM session_pages
 ),
 counts AS (
-    SELECT dimension, label, country,
-           count(*) FILTER (WHERE NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false) {page_count_guard}) AS total,
-           {visitor_count} AS visitors
-    FROM page_dimensions
-    WHERE {page_labels} AND dimension <> '_referrer_coverage'
-      AND (NOT $7 OR NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false))
-    GROUP BY dimension, label, country
-    UNION ALL
-    SELECT '_referrer_coverage',
-           CASE WHEN referrer_host_recorded = 'true' THEN 'recorded' ELSE 'unavailable' END,
-           NULL, count(*), 0
+    {page_counts}
+    SELECT '_referrer_coverage' AS dimension,
+           CASE WHEN referrer_host_recorded = 'true' THEN 'recorded' ELSE 'unavailable' END AS label,
+           NULL AS country, count(*) AS total, 0 AS visitors
     FROM {coverage_input}
     WHERE {coverage} AND NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false)
     GROUP BY 2

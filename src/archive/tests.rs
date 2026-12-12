@@ -10,17 +10,24 @@ use std::{fs::File, sync::Arc};
 use tokio::sync::oneshot;
 
 #[tokio::test]
-async fn full_restored_spool_is_reclaimed_before_a_long_first_interval() -> Result<()> {
+async fn restored_batch_is_reclaimed_before_a_long_first_interval() -> Result<()> {
+    check_restored_batch(17).await?;
+    check_restored_batch(crate::config::MAX_PENDING_EVENTS).await
+}
+
+async fn check_restored_batch(limit: i64) -> Result<()> {
     let path = std::env::temp_dir().join(format!("startup-{}.sqlite", uuid::Uuid::new_v4()));
     let db = spool::open(&path)?;
     db.execute_batch("CREATE TABLE pending (seq INTEGER PRIMARY KEY AUTOINCREMENT)")?;
-    let limit = crate::config::MAX_PENDING_EVENTS;
     db.execute(
         "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?1)
          INSERT INTO pending SELECT n FROM seq",
         [limit],
     )?;
-    assert!(!spool::has_pending_capacity(&path)?);
+    assert_eq!(
+        spool::has_pending_capacity(&path)?,
+        limit < crate::config::MAX_PENDING_EVENTS
+    );
     // Simulate a crash after archival but before SQLite reclamation.
     let lake = Connection::open_in_memory()?;
     lake.execute_batch(
@@ -29,6 +36,7 @@ async fn full_restored_spool_is_reclaimed_before_a_long_first_interval() -> Resu
     lake.execute("INSERT INTO archive.ingest_commits VALUES (?)", [limit])?;
     let mut config = Archive::for_test(None)?.config;
     config.interval = Duration::from_secs(3600);
+    config.tuning.batch_size = limit as u32;
     let (_archive, shutdown) = start(
         PathBuf::new(),
         path.clone(),
@@ -39,16 +47,17 @@ async fn full_restored_spool_is_reclaimed_before_a_long_first_interval() -> Resu
     )?;
     let (done, drained) = oneshot::channel();
     let result = tokio::time::timeout(Duration::from_secs(5), async {
-        while !spool::has_pending_capacity(&path).unwrap_or(false) {
+        while spool::pending_count(&db)? > 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        Ok::<(), rusqlite::Error>(())
     })
     .await;
     done.send(()).unwrap();
     shutdown.flush(drained).await?;
     drop(db);
     std::fs::remove_file(path)?;
-    result?;
+    result??;
     Ok(())
 }
 

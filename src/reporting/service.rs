@@ -115,14 +115,14 @@ impl ReportingService {
         &self,
         spool_path: &Path,
         archive: &Archive,
-        scope: SiteScope,
         range: Range,
         refresh: bool,
         config: &crate::model::Site,
+        measure: breakdowns::Measure,
     ) -> Result<(Dashboard, CacheStatus)> {
         with_snapshot(spool_path, archive, |snapshot, pending| {
-            let scoped = snapshot.for_site(scope, range)?;
-            self.read_dashboard(&scoped, pending, refresh, config)
+            let scoped = snapshot.for_site(SiteScope::from_site(config), range)?;
+            self.read_dashboard(&scoped, pending, refresh, config, measure)
         })
     }
 
@@ -132,6 +132,7 @@ impl ReportingService {
         pending: rusqlite::Transaction<'_>,
         refresh: bool,
         config: &crate::model::Site,
+        measure: breakdowns::Measure,
     ) -> Result<(Dashboard, CacheStatus)> {
         crate::breakdowns::stage_tail(scoped, &pending)?;
         pending.commit()?;
@@ -143,10 +144,7 @@ impl ReportingService {
                 scoped,
                 &config.goals,
                 &config.funnels,
-                (
-                    crate::breakdowns::Section::All,
-                    crate::breakdowns::Measure::Visitors,
-                ),
+                (breakdowns::Section::All, measure),
             )
         })?;
         Ok((Dashboard { stats, breakdowns }, status))

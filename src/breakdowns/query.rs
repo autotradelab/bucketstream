@@ -96,11 +96,11 @@ pub(super) fn report_sql_with_page_prefixes(
     use Dimension::*;
     let prune_pages = paths != ReportPaths::All;
     let dimensions = match &section {
-        Section::All => &[][..],
+        Section::All => Dimension::ALL,
         Section::Visible => VISIBLE,
         Section::Single(dimension) => std::slice::from_ref(dimension),
     };
-    let includes = |d| section == Section::All || dimensions.contains(&d);
+    let includes = |d| dimensions.contains(&d);
     let visitors = measure == Measure::Visitors && accuracy != VisitorAccuracy::Unavailable;
     // Exclude covered archive rows before loading their metadata for count-only reports.
     let events = paths.events(if visitors {
@@ -109,13 +109,13 @@ pub(super) fn report_sql_with_page_prefixes(
         "AND NOT coalesce(seq >= $9 AND received_second >= $10 AND received_second < $11, false)"
     });
 
-    let (dimension_sql, mut filter) = dimension_projection(section, dimensions, paths);
+    let mut filter = section_filter(section, dimensions);
     let count = if !visitors {
         "NULL::BIGINT"
     } else if accuracy == VisitorAccuracy::Estimated {
-        "approx_count_distinct((host, visitor)) FILTER (WHERE visitor IS NOT NULL)"
+        "approx_count_distinct((host, visitor_id)) FILTER (WHERE visitor_id IS NOT NULL)"
     } else {
-        "count(DISTINCT (host, visitor)) FILTER (WHERE visitor IS NOT NULL)"
+        "count(DISTINCT (host, visitor_id)) FILTER (WHERE visitor_id IS NOT NULL)"
     };
     if prune_pages {
         let labels = if paths == ReportPaths::Shortlist {
@@ -140,11 +140,6 @@ pub(super) fn report_sql_with_page_prefixes(
     } else {
         ""
     };
-    let page_count_guard = if paths == ReportPaths::Shortlist {
-        "AND dimension <> 'pages'"
-    } else {
-        ""
-    };
     let columns = paths.pageviews(section == Section::Single(Pages));
     let coverage_columns = if prune_pages {
         "raw_pageview_coverage AS NOT MATERIALIZED (
@@ -161,14 +156,11 @@ pub(super) fn report_sql_with_page_prefixes(
         events = events,
         coverage_columns = coverage_columns,
         pageviews = columns,
-        dimensions = dimension_sql,
-        page_count_guard = page_count_guard,
+        page_counts = page_counts(dimensions, paths, count),
         short_page_counts = short_page_counts,
         visitor_rank = visitor_rank,
         coverage_input = raw_coverage,
-        visitor_count = count,
         with_visitors = visitors,
-        page_labels = !matches!(section, Section::Single(Events | EntryPages | ExitPages)),
         sessions = includes(EntryPages) || includes(ExitPages),
         coverage = includes(Referrers),
         custom_events = includes(Events),
@@ -176,57 +168,58 @@ pub(super) fn report_sql_with_page_prefixes(
     ))
 }
 
-fn dimension_projection(
-    section: Section,
-    dimensions: &[Dimension],
-    paths: ReportPaths,
-) -> (String, String) {
-    use Dimension::*;
+fn section_filter(section: Section, dimensions: &[Dimension]) -> String {
     if section == Section::All {
-        return (paths.dimensions(), "true".into());
+        return "true".into();
     }
     let mut names: Vec<_> = dimensions
         .iter()
         .map(|d| format!("'{}'", d.column().0))
         .collect();
-    if dimensions.contains(&Referrers) {
+    if dimensions.contains(&Dimension::Referrers) {
         names.extend(["'_referrer_coverage'".into(), "'_referrer_total'".into()]);
     }
-    let filter = format!("dimension IN ({})", names.join(","));
-    let labels: Vec<_> = dimensions
-        .iter()
-        .filter(|d| !matches!(d, Events | EntryPages | ExitPages))
-        .collect();
-    let tuple = |d: &Dimension| {
-        let (dimension, column) = d.column();
-        let column = if *d == Pages {
+    format!("dimension IN ({})", names.join(","))
+}
+
+// Aggregate narrow columns from the shared materialized pageviews before
+// combining dimensions. This avoids expanding every event into a list of tuples.
+fn page_counts(dimensions: &[Dimension], paths: ReportPaths, visitors: &str) -> String {
+    use Dimension::*;
+    use std::fmt::Write;
+    let mut sql = String::new();
+    for &dimension in dimensions {
+        if matches!(dimension, Events | EntryPages | ExitPages) {
+            continue;
+        }
+        let (name, column) = dimension.column();
+        let column = if dimension == Pages {
             paths.dimension_path()
         } else {
             column
         };
-        let country = if matches!(d, Countries | Regions | Cities) {
+        let country = if matches!(dimension, Countries | Regions | Cities) {
             "country_name"
         } else {
             "NULL::VARCHAR"
         };
-        format!("('{dimension}', {column}, {country})")
-    };
-    let projection = match labels.as_slice() {
-        [] => "('pages', NULL::VARCHAR, NULL::VARCHAR)".into(),
-        [d] => tuple(d),
-        _ => format!(
-            "unnest([{}])",
-            labels
-                .iter()
-                .map(|d| tuple(d))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    };
-
-    let sql = format!("page_dimensions AS (
-            SELECT seq, host, bucket, visitor_id AS visitor, attr[1] AS dimension, attr[2] AS label, attr[3] AS country
-            FROM (SELECT seq, host, bucket, visitor_id, {projection} AS attr FROM pageviews)
-            WHERE attr[2] IS NOT NULL),");
-    (sql, filter)
+        // Shortlisted page totals already include all matching rows.
+        let total = if dimension == Pages && paths == ReportPaths::Shortlist {
+            "0::BIGINT"
+        } else {
+            "count(*) FILTER (WHERE NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false))"
+        };
+        writeln!(
+            sql,
+            "SELECT '{name}' AS dimension, {column} AS label, {country} AS country,
+                   {total} AS total, {visitors} AS visitors
+            FROM pageviews
+            WHERE {column} IS NOT NULL
+              AND (NOT $7 OR NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false))
+            GROUP BY 2, 3
+            UNION ALL"
+        )
+        .expect("writing to a String");
+    }
+    sql
 }

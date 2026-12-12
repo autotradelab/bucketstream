@@ -8,7 +8,7 @@ Country reports use the bundled **DB-IP Country Lite snapshot from December 2026
 
 Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
 
-The API needs no persistent volume. It acknowledges events locally and schedules S3 uploads every 30 seconds by default. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Breaking storage change.** Start this version with a fresh data directory and S3 archive prefix. [Preserve the previous archive](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
+The API needs no persistent volume. It acknowledges events locally. By default, the archive worker flushes to S3 every 30 seconds or when 32,768 events are pending, whichever comes first. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Breaking storage change.** Start this version with a fresh data directory and S3 archive prefix. [Preserve the previous archive](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
 
 ## Try it locally
 
@@ -107,7 +107,7 @@ AWS_SECRET_ACCESS_KEY=your-hetzner-secret-key
 # Hostnames to register when the S3 site manifest is first created.
 # BUCKETSTREAM_BOOTSTRAP_SITES_JSON='["example.com","app.example.com"]'
 
-# Convert pending events to Parquet every 30 seconds.
+# Flush every 30 seconds or sooner when a batch fills.
 # BUCKETSTREAM_FLUSH_SECONDS=30
 
 # Optional pruning. Both defaults are 0 (keep indefinitely). These examples use 90 and 180 days.
@@ -272,7 +272,7 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 ## Storage and recovery
 
-**S3 flush interval.** Set `BUCKETSTREAM_FLUSH_SECONDS=10` in your Compose environment file or `flushSeconds: 10` in Helm values to schedule an upload every 10 seconds. The default is 30 seconds. Use a whole number from 1 to 86,400. Apply the change by recreating the container or upgrading the Helm release. [Choosing an interval](docs/deployment.md#choosing-an-s3-flush-interval)
+**S3 flush interval.** Set `BUCKETSTREAM_FLUSH_SECONDS=10` in your Compose environment file or `flushSeconds: 10` in Helm values to schedule an upload every 10 seconds. The default is 30 seconds. A full batch triggers an earlier upload. Use a whole number from 1 to 86,400. Apply the change by recreating the container or upgrading the Helm release. [Choosing an interval](docs/deployment.md#choosing-an-s3-flush-interval)
 
 **Graceful shutdown.** On `SIGTERM`, Bucketstream stops accepting new events, drains the collector, and flushes pending events to S3 without waiting for the next scheduled flush. With checkpoints enabled, it saves the updated DuckLake catalog to S3 before completing shutdown.
 
@@ -308,7 +308,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish DuckLake catalog checkpoints to S3. Both Compose examples require `true`. Legacy installations with retained storage can opt out with `false`. Helm requires `persistence.ephemeral: false` for `ducklakeCheckpoints: false`. |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
 | `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Base delay between passes. A full pass shortens the next delay to one quarter. Set to `0` to disable compaction. |
-| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Maximum events per archive transaction, from 1 to 100,000. |
+| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Pending event count that triggers an early flush and maximum events per archive transaction, from 1 to 100,000. |
 | `BUCKETSTREAM_COMPACT_TARGET_MIB` | `32` | Target merged Parquet size in MiB, from 1 to 1,024. |
 | `BUCKETSTREAM_COMPACT_MAX_FILES` | `16` | Input file limit per table per compaction pass, from 2 to 1,024. |
 | `BUCKETSTREAM_DUCKDB_THREADS` | `2` | DuckDB worker threads, from 1 to 256. |

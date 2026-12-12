@@ -74,17 +74,17 @@ pub(super) fn site(
             report.canonicalize_hosts(sites);
             Payload::json(&report, Some(archive.as_str()))
         }
-        SiteReport::Dashboard => {
+        SiteReport::Dashboard(measure) => {
             let config = sites
                 .get(&scope.site)
                 .expect("validated site in immutable snapshot");
             let (mut report, archive) = state.reporting.dashboard(
                 &state.spool_path,
                 &state.archive,
-                scope,
                 range,
                 refresh,
                 config,
+                measure,
             )?;
             report.stats.canonicalize_hosts(sites);
             report

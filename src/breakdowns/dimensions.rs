@@ -11,6 +11,7 @@ macro_rules! dimensions {
         }
 
         impl Dimension {
+            pub(super) const ALL: &[Self] = &[$(Self::$variant),+];
             pub(super) fn column(self) -> (&'static str, &'static str) {
                 match self { $(Self::$variant => ($name, $column)),+ }
             }

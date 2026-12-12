@@ -23,7 +23,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SiteReport {
     Stats,
-    Dashboard,
+    Dashboard(crate::breakdowns::Measure),
     Breakdowns(BreakdownSelection),
 }
 
@@ -44,7 +44,7 @@ impl Target {
                 Code::StatsUnavailable,
                 "historical stats are temporarily unavailable",
             ),
-            Self::Site(_, SiteReport::Dashboard) => (
+            Self::Site(_, SiteReport::Dashboard(_)) => (
                 Code::DashboardUnavailable,
                 "historical dashboard is temporarily unavailable",
             ),
@@ -69,7 +69,8 @@ pub(super) async fn historical_dashboard(
     site: web::Path<SiteId>,
     query: web::Query<SiteQuery>,
 ) -> ApiResult {
-    historical(state, site, query.into_inner(), SiteReport::Dashboard).await
+    let report = SiteReport::Dashboard(query.measure);
+    historical(state, site, query.into_inner(), report).await
 }
 
 pub(super) async fn historical_breakdowns(

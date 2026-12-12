@@ -23,6 +23,7 @@ def cases(end):
     yield "stats.day", ROOT + "stats", period
     yield "stats.hour", ROOT + "stats", period | {"interval": "hour"}
     yield "dashboard", ROOT + "dashboard", period
+    yield "dashboard.count", ROOT + "dashboard", period | {"measure": "count"}
     for section in DIMENSIONS + ["all", "visible"]:
         for measure in ("count", "visitors"):
             query = period | dict(section=section, measure=measure, include_funnels="false")
@@ -44,7 +45,7 @@ def fetch(client, url, expected_cache=None):
 
 def validate(name, body, events):
     checks = {}
-    if name in ("overview", "dashboard", "stats.day", "stats.hour"):
+    if name in ("overview", "dashboard", "dashboard.count", "stats.day", "stats.hour"):
         stats = body.get("stats", body)
         if name == "overview":
             stats = next(row for row in body["reports"] if row["site"] == SITE)
@@ -53,7 +54,7 @@ def validate(name, body, events):
             raise ValueError((name, checks))
         if sum(row["events"] for row in stats["series"]) != events:
             raise ValueError(f"{name} series total")
-        if name != "dashboard":
+        if name not in ("dashboard", "dashboard.count"):
             return checks
         body = body["breakdowns"]
     section = name.split(".")[0]

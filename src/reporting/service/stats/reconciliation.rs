@@ -4,6 +4,7 @@ use std::{fs, path::PathBuf};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::breakdowns::Measure;
 use crate::{model::Sites, reporting::ReportQuery};
 
 struct Fixture {
@@ -126,17 +127,17 @@ fn dashboard_reconciles_headline_and_breakdowns_when_a_sixth_pageview_arrives() 
     let (snapshot, pending) = ReportSnapshot::pin(&fixture.archive, &mut lake, &mut local)?;
     fixture.add_pageview("one.test")?;
     let scoped = snapshot.for_site(SiteScope::from_site(site), range)?;
-    let (before, _) = service.read_dashboard(&scoped, pending, false, site)?;
+    let (before, _) = service.read_dashboard(&scoped, pending, false, site, Measure::Visitors)?;
     snapshot.lake.commit()?;
     assert_dashboard(&before, 5, 7)?;
 
     let (after, _) = service.dashboard(
         &fixture.spool_path,
         &fixture.archive,
-        SiteScope::from_site(site),
         range,
         false,
         site,
+        Measure::Visitors,
     )?;
     assert_dashboard(&after, 6, 8)
 }
@@ -171,10 +172,10 @@ fn overview_reconciles_site_totals_from_one_snapshot_including_retained_history(
     let (dashboard, _) = service.dashboard(
         &fixture.spool_path,
         &fixture.archive,
-        SiteScope::from_site(&sites[0]),
         range,
         false,
         &sites[0],
+        Measure::Visitors,
     )?;
     let report = serde_json::to_value(&dashboard.breakdowns)?;
     let pageviews: i64 = report["sections"]["pages"]
@@ -261,11 +262,28 @@ fn dashboard_matches_standalone_stats_across_pending_hours() -> Result<()> {
         let (dashboard, _) = service.dashboard(
             &fixture.spool_path,
             &fixture.archive,
-            scope(),
             range,
             true,
             site,
+            Measure::Visitors,
         )?;
+        let (counts, _) = service.dashboard(
+            &fixture.spool_path,
+            &fixture.archive,
+            range,
+            false,
+            site,
+            Measure::Count,
+        )?;
+        assert_eq!(
+            serde_json::to_value(&counts.stats)?,
+            serde_json::to_value(&dashboard.stats)?
+        );
+        let counts = serde_json::to_value(counts.breakdowns)?;
+        let ranked = serde_json::to_value(&dashboard.breakdowns)?;
+        assert!(counts["sections"]["pages"][0]["visitors"].is_null());
+        assert!(ranked["sections"]["pages"][0]["visitors"].is_number());
+        assert_eq!(counts["funnels"], ranked["funnels"]);
         let (stats, _) =
             service.stats(&fixture.spool_path, &fixture.archive, scope(), range, true)?;
         assert_eq!(

@@ -4,6 +4,7 @@ import {
   breakdownSchema,
   dashboardSchema,
   type FunnelStep,
+  type Measure,
   overviewSchema,
   type Range,
   realtimeSchema,
@@ -119,11 +120,13 @@ export function readDashboard(
   site: string,
   range: Range,
   host?: string,
+  measure: Measure = "count",
   refresh = false,
   signal?: AbortSignal,
 ) {
   const query = new URLSearchParams(range)
   if (host) query.set("host", host)
+  query.set("measure", measure)
   if (refresh) query.set("refresh", "true")
   return queueReport(
     () => read(sitePath(site, "dashboard"), dashboardSchema, query, signal),

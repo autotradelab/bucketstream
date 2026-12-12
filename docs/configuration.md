@@ -29,7 +29,7 @@ Values below are the Rust binary's defaults. Compose and Helm provide their own 
 | `BUCKETSTREAM_SITE_ADMIN` | `false` | Enable site creation through the dashboard. |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
 | `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Base delay between passes. A full pass shortens the next delay to one quarter. Set to `0` to disable compaction. |
-| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Maximum events per archive transaction, from 1 to 100,000. |
+| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Pending event count that triggers an early flush and maximum events per archive transaction, from 1 to 100,000. |
 | `BUCKETSTREAM_COMPACT_TARGET_MIB` | `32` | Target merged Parquet size in MiB, from 1 to 1,024. |
 | `BUCKETSTREAM_COMPACT_MAX_FILES` | `16` | Input file limit per table per compaction pass, from 2 to 1,024. |
 | `BUCKETSTREAM_DUCKDB_THREADS` | `2` | DuckDB worker threads, from 1 to 256. |

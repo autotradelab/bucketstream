@@ -139,11 +139,11 @@ export default function App() {
     }
   }, [host, selectedSite, selectedHost, settings, view, activeView, search, rangeLabel, setFilters])
 
+  const [measure, setMeasure] = useState<Measure>("count")
   const historical = useQuery({
     enabled: !settings,
-    ...dashboardQueryOptions(currentSite, range, host),
+    ...dashboardQueryOptions(currentSite, range, host, measure),
   })
-  const [measure, setMeasure] = useState<Measure>("count")
 
   function selectSite(id: string) {
     const nextSite = id === ALL_SITES ? null : id
@@ -176,7 +176,7 @@ export default function App() {
       setRangeRevision((value) => value + 1)
     } else {
       void client.invalidateQueries({
-        queryKey: dashboardKey(currentSite, range, host),
+        queryKey: dashboardKey(currentSite, range, host, measure),
         exact: true,
       })
     }
@@ -394,7 +394,7 @@ export default function App() {
                         report: breakdowns,
                         measure,
                         onMeasure: setMeasure,
-                        loading: historical.isPending,
+                        loading: historical.isPending || historical.isPlaceholderData,
                       }}
                       loading={busy}
                       chartError={chartError}

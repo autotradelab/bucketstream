@@ -27,7 +27,7 @@ pub(super) fn ensure_pending_index(db: &Connection) -> rusqlite::Result<()> {
     }
 }
 
-pub(super) fn initialize(
+pub(crate) fn initialize(
     path: &Path,
     archived: Sequence,
     archive: &duckdb::Connection,

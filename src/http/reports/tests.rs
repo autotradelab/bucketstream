@@ -91,7 +91,15 @@ fn cache_identity_uses_validated_scope_and_manifest() {
         Err((Code::UnknownSite, _))
     ));
     assert!(default != resolve(&Arc::new(sites()), "", SiteReport::Stats).unwrap());
-    assert!(default != resolve(&registry, "", SiteReport::Dashboard).unwrap());
+    let dashboard = |suffix: &str| {
+        let query =
+            web::Query::<SiteQuery>::from_query(&format!("from=2026-01-01&to=2026-01-02{suffix}"))
+                .unwrap();
+        resolve(&registry, suffix, SiteReport::Dashboard(query.measure)).unwrap()
+    };
+    assert!(default != dashboard(""));
+    assert!(dashboard("") == dashboard("&measure=visitors"));
+    assert!(dashboard("") != dashboard("&measure=count"));
     assert!(default != resolve(&registry, "&interval=hour", SiteReport::Stats).unwrap());
 }
 

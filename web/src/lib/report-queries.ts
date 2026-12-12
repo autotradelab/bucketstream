@@ -9,6 +9,7 @@ import {
   staleReportInterval,
 } from "./api.ts"
 import { rollingReportRefreshMs } from "./range.ts"
+import type { Measure } from "./reporting.ts"
 
 export const sitesKey = ["bucketstream", "sites"] as const
 type BreakdownReport = Awaited<ReturnType<typeof readBreakdowns>>
@@ -69,18 +70,50 @@ export function overviewQueryOptions(sites: Site[], range: Range) {
   })
 }
 
-export const dashboardKey = (site: Site | undefined, range: Range, host?: string) =>
-  ["bucketstream", "dashboard", site?.id, host, range, site?.goals, site?.funnels] as const
+export const dashboardKey = (
+  site: Site | undefined,
+  range: Range,
+  host?: string,
+  measure: Measure = "count",
+) =>
+  ["bucketstream", "dashboard", site?.id, host, range, site?.goals, site?.funnels, measure] as const
 
-export function dashboardQueryOptions(site: Site | undefined, range: Range, host?: string) {
-  const queryKey = dashboardKey(site, range, host)
+export function dashboardQueryOptions(
+  site: Site | undefined,
+  range: Range,
+  host?: string,
+  measure: Measure = "count",
+) {
+  const queryKey = dashboardKey(site, range, host, measure)
   return queryOptions<DashboardReport, Error, DashboardReport, typeof queryKey>({
     queryKey,
-    placeholderData: (data, previous) =>
-      previous && followsRollingRange(queryKey, previous.queryKey, 4) ? data : undefined,
+    placeholderData: (data, previous) => {
+      if (!data || !previous) return undefined
+      if (followsRollingRange(queryKey, previous.queryKey, 4)) return data
+      // Only a measure switch can reuse the headline, goals and funnels while
+      // fetching new rankings. Never show pageview rows as visitor rankings.
+      if (hashKey(queryKey.slice(0, -1)) !== hashKey(previous.queryKey.slice(0, -1)))
+        return undefined
+      const { stats, breakdowns } = data.data
+      const { events, entry_pages, exit_pages } = breakdowns.sections
+      return {
+        ...data,
+        data: {
+          stats,
+          breakdowns: { ...breakdowns, sections: { events, entry_pages, exit_pages } },
+        },
+      }
+    },
     queryFn: site
       ? ({ signal, client }) =>
-          readDashboard(site.id, range, host, client.getQueryState(queryKey)?.isInvalidated, signal)
+          readDashboard(
+            site.id,
+            range,
+            host,
+            measure,
+            client.getQueryState(queryKey)?.isInvalidated,
+            signal,
+          )
       : skipToken,
     ...reportCacheOptions(range),
   })

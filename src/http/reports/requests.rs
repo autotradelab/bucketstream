@@ -12,6 +12,7 @@ use serde::Deserialize;
 #[serde(from = "ReportQuery")]
 pub(in crate::http) struct SiteQuery {
     pub host: Option<Hostname>,
+    pub measure: Measure,
     pub range: Result<Range, &'static str>,
     pub refresh: bool,
 }
@@ -21,6 +22,7 @@ impl From<ReportQuery> for SiteQuery {
         Self {
             range: query.range(),
             host: query.host,
+            measure: query.measure,
             refresh: query.refresh,
         }
     }
