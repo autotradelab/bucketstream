@@ -65,12 +65,12 @@ Run `docker compose down` to stop the demo and keep the RustFS bucket. [Local de
 
 ## Dashboard
 
-[![Overview page](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+[![Page analytics dashboard](docs/screenshots/site-report.png)](docs/screenshots/site-report.png)
 
 <details>
-<summary>View a single site’s traffic and page analytics</summary>
+<summary>View the dashboard overview</summary>
 
-[![Page analytics dashboard](docs/screenshots/site-report.png)](docs/screenshots/site-report.png)
+[![Overview page](docs/screenshots/overview.png)](docs/screenshots/overview.png)
 
 </details>
 
