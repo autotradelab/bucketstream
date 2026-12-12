@@ -9,18 +9,33 @@ pub(super) fn load() -> Result<(SocketAddr, Option<PathBuf>, bool)> {
         .unwrap_or_else(|_| "127.0.0.1:8081".into())
         .parse()
         .context("BUCKETSTREAM_DASHBOARD_BIND must be a socket address")?;
-    let dashboard_dir = match env::var_os("BUCKETSTREAM_DASHBOARD_DIR") {
-        Some(path) => {
-            let path = PathBuf::from(path);
-            ensure!(
-                path.join("index.html").is_file(),
-                "BUCKETSTREAM_DASHBOARD_DIR must contain the built index.html"
+    let configured = env::var_os("BUCKETSTREAM_DASHBOARD_DIR");
+    let path = configured
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "web/dist".into());
+    let index = path.join("index.html");
+    let check = || -> Result<()> {
+        ensure!(index.metadata()?.is_file(), "expected a regular file");
+        std::fs::File::open(&index)?;
+        Ok(())
+    };
+    let dashboard_dir = match check() {
+        Ok(()) => Some(path),
+        Err(error) if configured.is_none() => {
+            eprintln!(
+                "warning: cannot load default dashboard {} ({error}). Serving the dashboard API only. Set BUCKETSTREAM_DASHBOARD_DIR to a built dashboard directory.",
+                index.display()
             );
-            Some(path)
+            None
         }
-        None => {
-            let path = PathBuf::from("web/dist");
-            path.join("index.html").is_file().then_some(path)
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!(
+                    "BUCKETSTREAM_DASHBOARD_DIR must contain the built index.html at {}",
+                    index.display()
+                )
+            });
         }
     };
     let site_admin = env::var_os("BUCKETSTREAM_SITE_ADMIN")

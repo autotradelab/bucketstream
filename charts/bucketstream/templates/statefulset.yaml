@@ -61,6 +61,12 @@ spec:
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       volumes:
+      {{- with .Values.datasetsClaim }}
+        - name: datasets
+          persistentVolumeClaim:
+            claimName: {{ . | quote }}
+            readOnly: true
+      {{- end }}
       {{- if .Values.persistence.ephemeral }}
         - name: data
           emptyDir:
@@ -103,6 +109,9 @@ spec:
           env: {{ toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- with .Values.datasetsClaim }}
+            - {name: datasets, mountPath: /mnt/datasets, readOnly: true}
+            {{- end }}
             - {name: data, mountPath: /var/lib/bucketstream}
             - {name: tmp, mountPath: /tmp}
             {{- with .Values.dashboard.branding }}

@@ -28,8 +28,12 @@ pub fn shared_parser() -> Result<&'static Parser> {
 
 impl Parser {
     fn load(directory: &Path) -> Result<Self> {
-        let detector = DeviceDetector::from_dir(directory)
-            .with_context(|| format!("load Matomo device rules from {}", directory.display()))?;
+        let detector = DeviceDetector::from_dir(directory).with_context(|| {
+            format!(
+                "load Matomo device rules from BUCKETSTREAM_DEVICE_RULES_DIR at {}",
+                directory.display()
+            )
+        })?;
         Ok(Self {
             detector,
             cache: Mutex::new(HashMap::new()),

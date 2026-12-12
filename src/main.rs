@@ -87,24 +87,32 @@ async fn serve() -> Result<()> {
     if config.metrics_bind.is_some() {
         metrics::init()?;
     }
-    let sites = config
-        .site_manifest
-        .open(&config.archive.endpoint, config.archive.url_style)
-        .await?;
     let telemetry = telemetry::Collector::load(
         config.proxy,
         config.skip_location_headers,
         config.geo_database_path.as_deref(),
         config.ga4_source_categories.as_deref(),
     )?;
-    fs::create_dir_all(&config.data_dir)?;
-    let data_dir = config.data_dir.canonicalize()?;
+    let sites = config
+        .site_manifest
+        .open(&config.archive.endpoint, config.archive.url_style)
+        .await?;
+    fs::create_dir_all(&config.data_dir)
+        .with_context(|| format!("create BUCKETSTREAM_DATA_DIR {}", config.data_dir.display()))?;
+    let data_dir = config.data_dir.canonicalize().with_context(|| {
+        format!(
+            "resolve BUCKETSTREAM_DATA_DIR {}",
+            config.data_dir.display()
+        )
+    })?;
+    let lock_path = data_dir.join(config::DATA_LOCK_FILE);
     let process_lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(data_dir.join(config::DATA_LOCK_FILE))?;
+        .open(&lock_path)
+        .with_context(|| format!("open BUCKETSTREAM_DATA_DIR lock {}", lock_path.display()))?;
     process_lock
         .try_lock()
         .context("another server is using this data directory")?;

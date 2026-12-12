@@ -40,10 +40,18 @@ impl SourceCategories {
         let Some(path) = path else {
             return Ok(Self(HashMap::new()));
         };
-        let file = std::fs::File::open(path)
-            .with_context(|| format!("open GA4 source categories at {}", path.display()))?;
-        Self::read(file)
-            .with_context(|| format!("read GA4 source categories at {}", path.display()))
+        let file = std::fs::File::open(path).with_context(|| {
+            format!(
+                "open BUCKETSTREAM_GA4_SOURCE_CATEGORIES at {}",
+                path.display()
+            )
+        })?;
+        Self::read(file).with_context(|| {
+            format!(
+                "read BUCKETSTREAM_GA4_SOURCE_CATEGORIES at {}",
+                path.display()
+            )
+        })
     }
 
     fn read(input: impl Read) -> Result<Self> {

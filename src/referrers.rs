@@ -6,6 +6,8 @@ use std::{
 use crate::model::Hostname;
 use anyhow::Context;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::path::Path;
 
 // Preferred favicon domains when provider rules contain regional, app, or service hosts.
 const ICON_HOST_OVERRIDES: &[(&str, &str)] = &[
@@ -60,6 +62,7 @@ impl Attribution {
     }
 }
 
+#[derive(Default)]
 pub struct Referrers {
     domains: HashMap<String, Vec<(String, Attribution)>>,
     chatbot_sources: HashMap<String, Attribution>,
@@ -69,54 +72,60 @@ pub struct Referrers {
 
 impl Referrers {
     pub fn load() -> anyhow::Result<Self> {
-        let bundled = include_str!("../vendor/snowplow-referer-parser/referers.yml");
-        let public_rules = Self::from_text(bundled).context("parse bundled referrer rules")?;
-        let Some(path) = std::env::var_os("BUCKETSTREAM_REFERRER_RULES") else {
-            return Ok(public_rules);
+        let configured = std::env::var_os("BUCKETSTREAM_REFERRER_RULES");
+        let path = configured
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or(Path::new("vendor/snowplow-referer-parser/referers.yml"));
+        if path == Path::new("off") {
+            return Ok(Self::default());
+        }
+        let data = match std::fs::read_to_string(path) {
+            Ok(data) => data,
+            Err(error) if configured.is_none() && error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!(
+                    "warning: default referrer rules {} not found ({error}). Provider matching disabled. Set BUCKETSTREAM_REFERRER_RULES to a YAML path or off.",
+                    path.display()
+                );
+                return Ok(Self::default());
+            }
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("read BUCKETSTREAM_REFERRER_RULES at {}", path.display())
+                });
+            }
         };
-        let path = std::path::PathBuf::from(path);
-        let data = std::fs::read_to_string(&path)
-            .with_context(|| format!("read referrer rules at {}", path.display()))?;
-        public_rules
-            .with_custom_attribution(&data)
-            .with_context(|| format!("parse referrer rules at {}", path.display()))
-    }
-
-    fn with_custom_attribution(mut self, data: &str) -> anyhow::Result<Self> {
-        let custom = Self::from_text(data)?;
-        self.domains = custom.domains;
-        self.chatbot_sources = custom.chatbot_sources;
-        Ok(self)
+        Self::from_text(&data)
+            .with_context(|| format!("parse BUCKETSTREAM_REFERRER_RULES at {}", path.display()))
     }
 
     fn from_text(data: &str) -> anyhow::Result<Self> {
         let providers: HashMap<Medium, HashMap<String, Provider>> = serde_yaml_ng::from_str(data)?;
-        let mut rules = Self {
-            domains: HashMap::new(),
-            chatbot_sources: HashMap::new(),
-            icon_hosts: HashMap::new(),
-            icon_domains: HashSet::new(),
-        };
+        // A replacement file may contain private hostnames. Only the reviewed
+        // snapshot can authorize additional requests to the favicon service.
+        const PUBLIC_RULES_SHA256: [u8; 32] = [
+            0x3d, 0xdb, 0x71, 0xdd, 0x36, 0x47, 0xd5, 0xe6, 0x47, 0x4d, 0xdf, 0x73, 0x7a, 0x39,
+            0x5b, 0x96, 0xff, 0xd3, 0xac, 0x46, 0xd1, 0xfa, 0xad, 0xdb, 0x3c, 0xab, 0x77, 0x52,
+            0x81, 0xfb, 0x34, 0x7d,
+        ];
+        let public_icons = Sha256::digest(data.as_bytes()).as_slice() == PUBLIC_RULES_SHA256;
+        let mut rules = Self::default();
         for (medium, providers) in providers {
             for (source, provider) in providers {
-                for domain in &provider.domains {
-                    if let Some(host) = icon_domain(domain.split('/').next().unwrap_or_default()) {
+                for rule in provider.domains {
+                    let (host, path) = rule.split_at(rule.find('/').unwrap_or(rule.len()));
+                    if public_icons && let Some(domain) = icon_domain(host) {
+                        rules.icon_domains.insert(domain.clone());
                         let chosen = rules
                             .icon_hosts
                             .entry(source.to_ascii_lowercase())
-                            .or_insert_with(|| host.clone());
-                        // Stable across HashMap iteration order and duplicate provider names.
-                        if (host.matches('.').count(), host.len(), &host)
+                            .or_insert_with(|| domain.clone());
+                        // Prefer the shortest, least nested host regardless of rule order.
+                        if (domain.matches('.').count(), domain.len(), &domain)
                             < (chosen.matches('.').count(), chosen.len(), &*chosen)
                         {
-                            *chosen = host;
+                            *chosen = domain;
                         }
-                    }
-                }
-                for rule in provider.domains {
-                    let (host, path) = rule.split_at(rule.find('/').unwrap_or(rule.len()));
-                    if let Some(domain) = icon_domain(host) {
-                        rules.icon_domains.insert(domain);
                     }
                     rules
                         .domains
@@ -236,18 +245,13 @@ mod tests {
 
     #[test]
     fn custom_attribution_does_not_authorize_remote_icons() -> anyhow::Result<()> {
-        let public =
-            Referrers::from_text("search:\n  Example Search:\n    domains: [search.example.com]")?;
-        let rules = public.with_custom_attribution(
+        let rules = Referrers::from_text(
             "unknown:\n  Internal Portal:\n    domains: [portal.example.com]",
         )?;
         assert!(rules.by_url("portal.example.com", "/").is_some());
         assert!(rules.icon_host("Internal Portal").is_none());
         assert!(rules.icon_host("portal.example.com").is_none());
-        assert_eq!(
-            rules.icon_host("Example Search").as_deref(),
-            Some("search.example.com")
-        );
+        assert_eq!(rules.icon_host("Google").as_deref(), Some("google.com"));
         Ok(())
     }
 

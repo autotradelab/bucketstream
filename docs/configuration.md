@@ -44,8 +44,53 @@ Values below are the Rust binary's defaults. Compose and Helm provide their own 
 | `BUCKETSTREAM_GEO_DATABASE_PATH` | Bundled DB-IP Country Lite | Override the bundled database with a local MMDB file. Mount the file read-only for a container deployment. |
 | `BUCKETSTREAM_SKIP_LOCATION_HEADERS` | `false` | Use only the GeoIP database for location. This also ignores location in event payloads. |
 | `BUCKETSTREAM_CORS_MAX_AGE` | Unset | Number of seconds browsers may cache a collector preflight. |
-| `BUCKETSTREAM_REFERRER_RULES` | Snowplow YAML | Read at startup from `vendor/snowplow-referer-parser/referers.yml` in the checkout or `/opt/bucketstream/snowplow-referer-parser/referers.yml` in Docker. Set a path to use a replacement file. |
+| `BUCKETSTREAM_REFERRER_RULES` | Snowplow YAML | Read at startup from `vendor/snowplow-referer-parser/referers.yml` in the checkout or `/opt/bucketstream/snowplow-referer-parser/referers.yml` in Docker. Set a path to a replacement YAML file or `off` to disable provider matching. |
 | `BUCKETSTREAM_GA4_SOURCE_CATEGORIES` | Unset | Enable an optional source-category fallback with an operator-supplied CSV containing `source,source category` columns. |
+
+### Custom datasets
+
+All dataset overrides are local and read at startup. To use your own files in
+Docker Compose, add an override file like this and keep only the paths you need.
+For Kubernetes, see [custom datasets in Helm](../charts/bucketstream/README.md#custom-datasets).
+
+```yaml
+services:
+  bucketstream:
+    volumes:
+      - ./datasets:/mnt/datasets:ro
+    environment:
+      BUCKETSTREAM_REFERRER_RULES: /mnt/datasets/referers.yml
+      BUCKETSTREAM_DEVICE_RULES_DIR: /mnt/datasets/regexes
+      BUCKETSTREAM_GEO_DATABASE_PATH: /mnt/datasets/country.mmdb
+      BUCKETSTREAM_GA4_SOURCE_CATEGORIES: /mnt/datasets/categories.csv
+```
+
+Use a complete Matomo regexes directory, an uncompressed country MMDB, and
+a source-category CSV with the columns listed above. The CSV is optional.
+Restart Bucketstream when changing files.
+
+The referrer YAML replaces all provider rules. For example, to classify a search
+engine and an AI assistant, use the following file.
+
+```yaml
+search:
+  Example Search:
+    domains: [search.example.com]
+chatbot:
+  Example Assistant:
+    domains: [assistant.example.com]
+    utm_sources: [example-assistant]
+```
+
+With `off`, campaign tags, optional CSV classification and referral hostnames
+still work. A standalone binary without the default YAML logs a warning and
+uses the same fallback. A missing default dashboard also produces a warning
+and leaves its API available. Explicit dataset paths are checked before the S3
+manifest lookup. If a dataset cannot be read or parsed, startup stops and
+standard error identifies the setting, path and cause. Custom YAML
+can classify private domains. Remote favicons for custom rules are limited to
+the built-in public provider list. The full favicon registry requires the exact
+[reviewed Snowplow snapshot](../vendor/snowplow-referer-parser/README.md).
 
 ### Trusted proxies and client IP
 

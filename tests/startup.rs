@@ -46,6 +46,61 @@ fn assert_failure(output: Output, diagnostic: &str) {
 }
 
 #[test]
+fn missing_custom_files_report_the_setting_and_path_before_s3() -> Result<()> {
+    for setting in [
+        "BUCKETSTREAM_REFERRER_RULES",
+        "BUCKETSTREAM_DEVICE_RULES_DIR",
+        "BUCKETSTREAM_GA4_SOURCE_CATEGORIES",
+        "BUCKETSTREAM_GEO_DATABASE_PATH",
+        "BUCKETSTREAM_DASHBOARD_DIR",
+    ] {
+        let path = "tests/missing-dataset-for-startup-test";
+        let output = configured_server().env(setting, path).output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        ensure!(
+            stderr.contains(path),
+            "missing path for {setting}: {stderr}"
+        );
+        assert_failure(output, setting);
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_defaults_warn_but_explicitly_disabled_rules_are_quiet() -> Result<()> {
+    let root = env::current_dir()?;
+    for disabled in [false, true] {
+        let mut server = configured_server();
+        server
+            .current_dir(root.join("tests"))
+            .env(
+                "BUCKETSTREAM_DEVICE_RULES_DIR",
+                root.join("vendor/device-detector/regexes"),
+            )
+            // Stop after loading referrers, before contacting object storage.
+            .env(
+                "BUCKETSTREAM_GA4_SOURCE_CATEGORIES",
+                "missing-categories.csv",
+            );
+        if disabled {
+            server.env("BUCKETSTREAM_REFERRER_RULES", "off");
+        }
+        let output = server.output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        ensure!(
+            stderr.contains("web/dist/index.html") && stderr.contains("API only"),
+            "{stderr}"
+        );
+        ensure!(
+            stderr.contains("Provider matching disabled") != disabled,
+            "{stderr}"
+        );
+        assert_failure(output, "missing-categories.csv");
+    }
+    Ok(())
+}
+
+#[test]
 fn startup_requires_explicit_dashboard_auth_setting_and_object_storage() -> Result<()> {
     for (name, diagnostic) in [
         (

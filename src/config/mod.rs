@@ -56,8 +56,9 @@ impl Config {
             env::var("BUCKETSTREAM_REPORT_AUTH").as_deref() == Ok("off"),
             "set BUCKETSTREAM_REPORT_AUTH=off to serve reports without BucketStream authentication"
         );
-        let data_dir =
-            PathBuf::from(env::var("BUCKETSTREAM_DATA_DIR").unwrap_or_else(|_| "data".into()));
+        let data_dir = env::var_os("BUCKETSTREAM_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "data".into());
 
         let (data_path, endpoint) = archive::storage()?;
         let (interval, compaction_interval) = archive::intervals()?;

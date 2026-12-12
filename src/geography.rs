@@ -11,9 +11,12 @@ pub struct Countries(Reader<Vec<u8>>);
 impl Countries {
     pub fn load(database: Option<&Path>) -> Result<Self> {
         if let Some(database) = database {
-            return Reader::open_readfile(database)
-                .map(Self)
-                .with_context(|| format!("read GeoIP database {}", database.display()));
+            return Reader::open_readfile(database).map(Self).with_context(|| {
+                format!(
+                    "read GeoIP database BUCKETSTREAM_GEO_DATABASE_PATH at {}",
+                    database.display()
+                )
+            });
         }
         let compressed = include_bytes!("../vendor/db-ip/dbip-country-lite-2026-12.mmdb.gz");
         let mut data = Vec::new();

@@ -463,7 +463,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_GEO_DATABASE_PATH` | Bundled DB-IP Country Lite | Override the bundled database with a local MMDB file. Mount the file read-only for a container deployment. |
 | `BUCKETSTREAM_SKIP_LOCATION_HEADERS` | `false` | Use only the GeoIP database for location. This also ignores location in event payloads. |
 | `BUCKETSTREAM_DEVICE_RULES_DIR` | `vendor/device-detector/regexes` | Local Matomo detection rules. The image uses `/opt/bucketstream/device-detector/regexes`. |
-| `BUCKETSTREAM_REFERRER_RULES` | Snowplow YAML | Read at startup from `vendor/snowplow-referer-parser/referers.yml` in the checkout or `/opt/bucketstream/snowplow-referer-parser/referers.yml` in Docker. Set a path to use a replacement file. |
+| `BUCKETSTREAM_REFERRER_RULES` | Snowplow YAML | Read at startup from `vendor/snowplow-referer-parser/referers.yml` in the checkout or `/opt/bucketstream/snowplow-referer-parser/referers.yml` in Docker. Set a path to a replacement YAML file or `off` to disable provider matching. |
 | `BUCKETSTREAM_GA4_SOURCE_CATEGORIES` | Unset | Enable an optional source-category fallback with an operator-supplied CSV containing `source,source category` columns. |
 | `BUCKETSTREAM_GEO_PROXY_IP` | Unset | Legacy single trusted proxy IP. Applies when `BUCKETSTREAM_TRUSTED_PROXIES` is unset. |
 | `BUCKETSTREAM_TRUST_PROXY_HEADERS` | `false` | Legacy trust-any setting. Applies when `BUCKETSTREAM_TRUSTED_PROXIES` is unset. Only enable when a sanitizing proxy controls all access to the collector. |

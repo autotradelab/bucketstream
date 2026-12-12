@@ -66,6 +66,8 @@ dashboard:
     tls: []
 # Additional environment variables (e.g. trusted proxy IP). No credentials in values.
 extraEnv: []
+# Optional existing PVC mounted read-only at /mnt/datasets. Select files via extraEnv.
+datasetsClaim: ""
 nodeSelector: {}
 tolerations: []
 affinity: {}

@@ -44,10 +44,10 @@ impl Collector {
         Ok(Self {
             proxy,
             skip_location_headers,
-            user_agents: shared_parser()?,
             referrers: Referrers::load()?,
             ga4_sources: SourceCategories::load(ga4_source_categories)?,
             countries: Countries::load(geo_database)?,
+            user_agents: shared_parser()?,
         })
     }
 

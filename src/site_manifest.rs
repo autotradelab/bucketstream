@@ -297,25 +297,33 @@ impl SiteManifestConfig {
         let bootstrap = bootstrap.context(
             "S3 site manifest is missing; provision it or enable BUCKETSTREAM_AUTO_SETUP",
         )?;
-        let seed = match bootstrap {
+        let (seed, source) = match bootstrap {
             BootstrapSites::File(path) => {
+                let source = format!("BUCKETSTREAM_BOOTSTRAP_SITES_FILE at {}", path.display());
                 let mut seed = Vec::new();
                 File::open(&path)
-                    .with_context(|| format!("open bootstrap sites file {}", path.display()))?
+                    .with_context(|| format!("open {source}"))?
                     .take(MAX_MANIFEST_BYTES as u64 + 1)
                     .read_to_end(&mut seed)
-                    .with_context(|| format!("read bootstrap sites file {}", path.display()))?;
-                seed
+                    .with_context(|| format!("read {source}"))?;
+                (seed, source)
             }
-            BootstrapSites::Inline(json) => json
-                .context("set BUCKETSTREAM_BOOTSTRAP_SITES_JSON or BUCKETSTREAM_BOOTSTRAP_SITES_FILE to initialize the missing site manifest")?
-                .into_bytes(),
+            BootstrapSites::Inline(json) => {
+                let seed = json.context(
+                    "set BUCKETSTREAM_BOOTSTRAP_SITES_JSON or BUCKETSTREAM_BOOTSTRAP_SITES_FILE to initialize the missing site manifest",
+                )?;
+                (
+                    seed.into_bytes(),
+                    "BUCKETSTREAM_BOOTSTRAP_SITES_JSON".to_owned(),
+                )
+            }
         };
         ensure!(
             seed.len() <= MAX_MANIFEST_BYTES,
-            "site manifest exceeds 1 MiB"
+            "site manifest exceeds 1 MiB in {source}"
         );
-        let sites = Sites::from_bootstrap(&seed).context("invalid bootstrap sites")?;
+        let sites = Sites::from_bootstrap(&seed)
+            .with_context(|| format!("invalid bootstrap sites in {source}"))?;
         let canonical_seed = serde_json::to_vec(sites.ordered())?;
 
         ensure!(

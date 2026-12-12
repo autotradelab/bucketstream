@@ -47,7 +47,7 @@ At the time of the historical inventory, the npm and pnpm locks resolved differe
 | Component | Terms and evidence | Distribution notes |
 | --- | --- | --- |
 | Device detection | `device-detector-rs` 0.1.1 (MIT) and Matomo rules (LGPL-3.0-or-later). | The container includes the rule files, headers and license from `vendor/device-detector/`. The historical inventory predates the replacement of `ua-parser` and uap-core. |
-| Snowplow referers.yml | Upstream explicitly credits Matomo data, copyright 2012 Matthieu Aubry, under GPLv3. COPYING is bundled. | The image ships the YAML, notice and GPL separately. The server reads a configurable file at startup. This audit does not determine whether the dataset and application qualify as independent works under the GPL. |
+| Snowplow referers.yml | Upstream explicitly credits Matomo data, copyright 2012 Matthieu Aubry, under GPLv3. COPYING is bundled. | The image ships the YAML, notice and GPL separately. The server loads the replaceable YAML at runtime. Provider matching can be disabled with `BUCKETSTREAM_REFERRER_RULES=off`. This audit does not determine whether the dataset and application qualify as independent works under the GPL. |
 | GA4 source categories | Operator-supplied CSV only. | The Google dataset was removed from the current source tree and image. |
 | DB-IP Country Lite, December 2026 | CC BY 4.0. The snapshot is bundled unchanged, with source and checksums in its [dataset notice](vendor/db-ip/README.md). | The image includes the dataset notice, and the dashboard links to DB-IP on pages using country data. |
 | Astryx core and Neutral theme | MIT. See the [Astryx license](web/public/third-party/astryx/LICENSE). | Commercial and public use are permitted subject to the MIT notice requirements. |

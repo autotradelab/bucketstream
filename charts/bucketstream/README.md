@@ -105,6 +105,28 @@ clientIpHeader: x-forwarded-for
 
 Replace the example addresses with your own proxy IPs or CIDRs. Bucketstream skips trusted proxies from right to left when reading `X-Forwarded-For`. [Trusted proxy settings](../../docs/configuration.md#trusted-proxies-and-client-ip)
 
+## Custom datasets
+
+To replace any default dataset, populate a PVC in the release namespace and set
+`datasetsClaim`. Bucketstream mounts it read-only at `/mnt/datasets`. Include only
+the overrides you need. Files must be readable by UID 10001.
+
+```yaml
+datasetsClaim: analytics-datasets
+extraEnv:
+  - name: BUCKETSTREAM_REFERRER_RULES
+    value: /mnt/datasets/referers.yml
+  - name: BUCKETSTREAM_DEVICE_RULES_DIR
+    value: /mnt/datasets/regexes
+  - name: BUCKETSTREAM_GEO_DATABASE_PATH
+    value: /mnt/datasets/country.mmdb
+  - name: BUCKETSTREAM_GA4_SOURCE_CATEGORIES
+    value: /mnt/datasets/categories.csv
+```
+
+Restart the pod after changing files on the claim. See
+[dataset formats and defaults](../../docs/configuration.md#custom-datasets).
+
 ## Collector rate limiting
 
 Collector rate limiting is off by default. To enable it, configure trusted proxy headers for your ingress and set `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND` through `extraEnv`. The quota is shared across sites for each client IP. Tune bursts with `BUCKETSTREAM_INGEST_IP_BURST`. [Collector API behavior](../../docs/tracking.md#send-events)
