@@ -43,6 +43,7 @@ collector:
   publicUrl: "" # Optional public HTTP(S) origin for the dashboard tracking setup
   ingress:
     enabled: false
+    serveTracker: true # Set false if your site or CDN hosts tracker.js.
     className: ""
     host: ""
     annotations: {}

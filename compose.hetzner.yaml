@@ -38,8 +38,8 @@ services:
       # Bootstrap sites only when the S3 site manifest is missing.
       BUCKETSTREAM_AUTO_SETUP: "true"
       BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
-      # Allow dashboard users to add sites and edit goals and funnels.
-      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      # Enable only when dashboard users are authorized to administer sites.
+      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-false}
       BUCKETSTREAM_FAVICON_URL: ${BUCKETSTREAM_FAVICON_URL:-}
       # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
       BUCKETSTREAM_TRUSTED_PROXIES:

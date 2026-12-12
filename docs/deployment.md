@@ -41,7 +41,7 @@ docker compose -f compose.s3.yaml up --build -d
 curl --retry 20 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:8080/readyz
 ```
 
-The ingest API is at `http://127.0.0.1:8080/api/event` and the [dashboard](http://127.0.0.1:8081/) is on port 8081. For internet traffic, route your public collector hostname to port 8080 and put the dashboard hostname behind authentication at your reverse proxy or access gateway. Then [add the tracker to your site](tracking.md#install-the-browser-tracker).
+The ingest API is at `http://127.0.0.1:8080/api/event` and the [dashboard](http://127.0.0.1:8081/) is on port 8081. Before collecting internet traffic, [configure the public proxy routes](#expose-the-listeners) and [add the tracker to your site](tracking.md#install-the-browser-tracker).
 
 ## Local demo with RustFS
 
@@ -72,7 +72,9 @@ Run one Bucketstream writer per archive, even across different data directories.
 
 Collector rate limiting is opt-in. A reverse proxy can terminate HTTPS, preserve the browser's `Origin` header, and supply a verified client IP. If you enable the limit, configure proxy trust so visitors get quotas based on their client IPs. With metrics enabled, monitor collector HTTP 429s in `bucketstream_http_requests_total`. [Collector limit](tracking.md#send-events) · [Proxy settings](configuration.md#rust-server)
 
-Route public collection traffic to port 8080 and dashboard traffic to port 8081. Configure HTTPS and any HSTS policy at the reverse proxy that terminates TLS. To reach the listeners from outside a container, set their bind addresses to `0.0.0.0:8080` and `0.0.0.0:8081` as appropriate. Protect the entire dashboard hostname with your access gateway and restrict direct access to port 8081 to that gateway and trusted operators. With Cloudflare Tunnel, apply Cloudflare Access to the dashboard and enable **Protect with Access** on that route. Leave the collector accessible to website visitors. Keep site administration disabled unless dashboard users are authorized to modify site settings. [Cloudflare Tunnel Access settings](https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access-settings)
+On the public collector hostname, forward only exact matches for `POST /api/event`, `OPTIONS /api/event` and, if Bucketstream hosts your tracker, `GET /tracker.js` to port 8080. Terminate TLS at the proxy and preserve the browser's `Origin` header. Keep `/healthz` and `/readyz` available to internal probes, and keep the metrics listener private. If your website or CDN hosts the script, point `data-endpoint` at the public collector's `/api/event`. [Tracker installation](tracking.md#install-the-browser-tracker)
+
+Bucketstream has no built-in dashboard authentication. For remote dashboard access, configure your own authentication and authorization on the entire dashboard hostname, including the report and admin APIs. Use an access gateway such as OAuth2 Proxy or Cloudflare Access and restrict direct access to port 8081 to the gateway and trusted operators. With Cloudflare Tunnel, enable **Protect with Access** on the dashboard route. Keep site administration disabled unless everyone who can reach the admin API is authorized to modify site settings. [OAuth2 Proxy integrations](https://oauth2-proxy.github.io/oauth2-proxy/configuration/integrations/) · [Cloudflare Tunnel Access settings](https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access-settings)
 
 ### GeoIP database
 

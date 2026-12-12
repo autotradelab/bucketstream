@@ -6,7 +6,8 @@ values="$chart/values-production.example.yaml"
 helm lint "$chart" -f "$values" --strict
 default_render="$(helm template bucketstream "$chart" -f "$values")"
 ruby -ryaml -e '
-  workload = YAML.load_stream(STDIN.read).find { |d| d["kind"] == "StatefulSet" }
+  docs = YAML.load_stream(STDIN.read)
+  workload = docs.find { |d| d["kind"] == "StatefulSet" }
   spec = workload.fetch("spec")
   abort "default storage should use no PVC" if spec.key?("volumeClaimTemplates") || spec.key?("persistentVolumeClaimRetentionPolicy")
   volumes = spec.dig("template", "spec", "volumes")
@@ -16,9 +17,19 @@ ruby -ryaml -e '
     path = probe == "readinessProbe" ? "/readyz" : "/healthz"
     abort "wrong #{probe}" unless container.dig(probe, "httpGet") == {"path"=>path, "port"=>"collector"}
   end
+  ingresses = docs.select { |doc| doc["kind"] == "Ingress" }
+  abort "expected only a collector ingress" unless ingresses.map { |doc| doc.dig("metadata", "name") } == ["bucketstream-bucketstream-collector"]
+  paths = ingresses.first.dig("spec", "rules", 0, "http", "paths")
+  abort "collector ingress must expose only exact event and tracker paths" unless paths.map { |route| route.values_at("path", "pathType") }.sort == [["/api/event", "Exact"], ["/tracker.js", "Exact"]]
+  abort "collector ingress must use the collector service" unless paths.all? { |route| route.dig("backend", "service", "name") == "bucketstream-bucketstream-collector" }
 ' <<<"$default_render"
-test "$(grep -c '^kind: Ingress$' <<<"$default_render")" -eq 1
 grep -Fq 'BUCKETSTREAM_DUCKLAKE_CHECKPOINTS: "true"' <<<"$default_render"
+ingest_only="$(helm template bucketstream "$chart" -f "$values" --set collector.ingress.serveTracker=false)"
+ruby -ryaml -e '
+  ingress = YAML.load_stream(STDIN.read).find { |doc| doc["kind"] == "Ingress" }
+  paths = ingress.dig("spec", "rules", 0, "http", "paths")
+  abort "ingest-only ingress must expose only the exact event path" unless paths.map { |route| route.values_at("path", "pathType") } == [["/api/event", "Exact"]]
+' <<<"$ingest_only"
 rendered="$(helm template bucketstream "$chart" -f "$values" --set dashboard.ingress.enabled=true)"
 for expected in 'kind: StatefulSet' 'replicas: 1' 'BUCKETSTREAM_DASHBOARD_BIND: "0.0.0.0:8081"' 'targetPort: dashboard' 'targetPort: collector' 'checksum/config:'; do
   grep -Fq "$expected" <<<"$rendered"
