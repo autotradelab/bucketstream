@@ -1,8 +1,8 @@
 //! HTTP boundaries shared by the collector and dashboard listeners.
 
 mod collector;
+mod error;
 mod ingest_rate_limit;
-mod report_cache;
 mod reports;
 mod sites;
 
@@ -17,6 +17,7 @@ use actix_web::{
     web,
 };
 use collector::{admit_ingest, browser_origin, ingest, ingest_preflight, tracker};
+use error::Code;
 pub(crate) use ingest_rate_limit::IngestRateLimit;
 use ip_network::IpNetwork;
 use reports::{
@@ -29,7 +30,7 @@ use std::{fs, path::PathBuf, sync::Arc};
 type ApiResult = Result<HttpResponse, actix_web::Error>;
 
 pub(crate) struct State {
-    pub(crate) report_cache: report_cache::ReportCache,
+    pub(crate) report_cache: reports::ReportCache,
     pub(crate) sites: site_manifest::Registry,
     pub(crate) spool_path: PathBuf,
     pub(crate) readiness_slots: std::sync::Arc<tokio::sync::Semaphore>,
@@ -44,22 +45,6 @@ pub(crate) struct State {
     pub(crate) _process_lock: Arc<fs::File>,
 }
 
-#[derive(Serialize)]
-struct ApiError<'a> {
-    error: &'a str,
-}
-
-fn json_error(status: StatusCode, message: &str) -> HttpResponse {
-    let mut response = HttpResponse::build(status);
-    if status == StatusCode::SERVICE_UNAVAILABLE {
-        response.insert_header((header::RETRY_AFTER, config::RETRY_AFTER_SECONDS));
-    }
-    if status == StatusCode::TOO_MANY_REQUESTS {
-        response.insert_header((header::RETRY_AFTER, "30"));
-    }
-    response.json(ApiError { error: message })
-}
-
 /// Registers the public collector routes and their request limits.
 pub(crate) fn configure_collector(routes: &mut web::ServiceConfig) {
     routes
@@ -70,7 +55,8 @@ pub(crate) fn configure_collector(routes: &mut web::ServiceConfig) {
                     kind.type_().as_str() == "text" && kind.subtype().as_str() == "plain"
                 })
                 .error_handler(|error, _| {
-                    let response = json_error(error.status_code(), "invalid event request");
+                    let response = Code::InvalidEvent
+                        .with_status(error.status_code(), "invalid event request");
                     InternalError::from_response(error, response).into()
                 }),
         )
@@ -100,7 +86,8 @@ fn admin_json(limit: usize) -> web::JsonConfig {
             } else {
                 "invalid site settings; check names, step types, and fields"
             };
-            InternalError::from_response(error, json_error(status, message)).into()
+            InternalError::from_response(error, Code::InvalidSettings.with_status(status, message))
+                .into()
         })
 }
 
@@ -120,6 +107,10 @@ pub(crate) fn configure_dashboard(
     let favicon_url = favicon_url.map(str::to_owned);
     routes.service(
         web::scope("/api/v1")
+            .app_data(web::QueryConfig::default().error_handler(|error, _| {
+                let response = Code::InvalidQuery.response(&error.to_string());
+                InternalError::from_response(error, response).into()
+            }))
             .wrap(DefaultHeaders::new().add((header::CACHE_CONTROL, "private, no-store")))
             .route(
                 "/tracking-setup",
@@ -338,7 +329,7 @@ mod tests {
 
     #[actix_web::test]
     async fn unavailable_errors_keep_retry_after_and_json_body() {
-        let response = json_error(StatusCode::SERVICE_UNAVAILABLE, "try again");
+        let response = Code::CollectorUnavailable.response("try again");
         assert_eq!(
             response.headers().get(header::RETRY_AFTER).unwrap(),
             config::RETRY_AFTER_SECONDS
@@ -348,7 +339,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-            serde_json::json!({"error": "try again"})
+            serde_json::json!({"code":"COLLECTOR_UNAVAILABLE","error": "try again"})
         );
     }
 }

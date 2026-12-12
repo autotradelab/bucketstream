@@ -51,6 +51,19 @@ Funnel reports evaluate up to 250,000 matching session-linked events and four mi
 
 Site administration admits eight concurrent write requests across the server, including requests waiting to update the manifest. Excess writes receive HTTP 503 with `Retry-After`. Admitted writes have a 30-second request deadline. The admin header is a request marker. Enforce administrator access at the gateway for `/api/admin/*` when report viewers have different privileges.
 
+### API errors
+
+JSON errors include a stable `code` and an `error` message for display. For example, a full report queue returns HTTP 503 with `{"code":"REPORT_CAPACITY_REACHED","error":"historical query capacity reached"}`. Respect `Retry-After` on 429 and 503 responses. Clients should still handle non-JSON responses from gateways and unrecognized routes.
+
+| Code | HTTP status | Meaning |
+| --- | --- | --- |
+| `INVALID_QUERY`, `INVALID_RANGE` | 400 | Correct the query parameters or reporting window. |
+| `UNKNOWN_SITE` | 404 | The site is missing or the hostname is outside the site. |
+| `REFRESH_LIMITED` | 429 | The report refresh limit was reached. |
+| `REPORT_CAPACITY_REACHED` | 503 | The server cannot admit another report right now. |
+| `STATS_UNAVAILABLE`, `DASHBOARD_UNAVAILABLE`, `BREAKDOWNS_UNAVAILABLE`, `OVERVIEW_UNAVAILABLE`, `REALTIME_UNAVAILABLE` | 503 | The requested report could not be calculated. |
+| `DUPLICATE_EVENT_CONFLICT`, `SETTINGS_CONFLICT` | 409 | An event ID was reused for different data or a site update conflicted. |
+
 ### Send events
 
 Send `domain`, `name`, and `url` in a JSON body. Use `application/json` or `text/plain`. Bucketstream stores the page path and extracts campaign fields separately. Use `pageview` as the event name for pageview reporting.
@@ -79,9 +92,11 @@ to="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
 curl -fsS "http://127.0.0.1:8081/api/v1/sites/example.com/stats?from=$from&to=$to&interval=hour&host=example.com"
 ```
 
+See the [response schemas](reports.schema.json) for `Stats`, `Report` (breakdowns), `Dashboard`, `Overview`, `Realtime` and `Site`. The `approximate_visitors` flag indicates when the stats visitor count is an estimate.
+
 The website dashboard fetches stats and breakdowns together from `/api/v1/sites/{site}/dashboard` so that they share a snapshot. For scoped reads of the breakdowns API, use `section=pages`, `section=visible` (channels, countries, browsers, campaigns and events), or an individual breakdown dimension. Use `measure=count` for totals from hourly summaries, retained daily history and uncovered events. These rows have `visitors: null`. Use `measure=visitors` to also compute visitor rankings across the selected range. The default combined API response includes visitor rankings. Custom events count occurrences, and entry and exit pages count sessions. These three sections always return `visitors: null`. Scoped reads omit funnels unless explicitly requested.
 
-Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. For the next 30 seconds, reads return the last result with a `STALE` header while one refresh tries to run in the background. After 60 seconds, readers wait for a fresh result. If a rollup makes the range invalid, the failed refresh clears the cached result immediately. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. By default DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
+Stats and breakdowns consider cached responses fresh for 30 seconds per dashboard process. For the next 30 seconds, reads return the last result with a `STALE` header while one refresh tries to run in the background. After 60 seconds, readers wait for a fresh result. If a rollup makes the range invalid, the failed refresh clears the cached result immediately. Background refreshes use free query slots and retry on demand after a short cooldown. Matching requests share one computation, including its pending events. Within a site, omitting `host`, specifying its canonical hostname, and specifying its valid `www` alias share the same report cache entry and refresh limit. The cache holds up to 64 reports of up to 1 MiB each. Use `refresh=true` to request a fresh computation once per report per 30 seconds. Repeated refreshes reuse the current result. If no reusable result is available during cooldown, the server returns HTTP 429 with `Retry-After`. The process also limits distinct forced refreshes to 64 per 30 seconds. Check `X-Bucketstream-Report-Cache` for `HIT`, `MISS`, `SHARED`, or `STALE`. For stats, `X-Bucketstream-Archive-Cache` describes the archived event and pageview counts used to build the response. By default DuckDB computes exact visitor and session metrics across the archive and pending events. Breakdowns return ranked rows in `sections`. Entry and exit pages use the first and last pageview per hostname and session in the selected range.
 
 Visitors and visits count distinct stored visitor and session IDs per hostname. With default tracking, the same browser can contribute again on another host or UTC day. Views per visit divides session-linked pageviews (`session_pageviews` in the stats response) by visits. The overview combines these numerators across sites and shows unavailable metrics when any contributing site lacks coverage. A bounce is a session with one pageview and zero custom events. Visit duration uses the time between the first and last event in the selected range. Ratios and duration are null when there are zero visits.
 

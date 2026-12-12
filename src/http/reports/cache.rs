@@ -1,11 +1,7 @@
 //! Short-lived, process-wide historical report responses.
-use super::{ApiResult, json_error};
-use crate::{
-    config,
-    model::{Hostname, SiteId, Sites},
-    reporting::Range,
-};
-use actix_web::{HttpResponse, http::StatusCode, web::Bytes};
+use super::{ApiResult, Code, Target};
+use crate::{config, model::Sites, reporting::Range};
+use actix_web::{HttpResponse, web::Bytes};
 use std::{
     collections::VecDeque,
     future::Future,
@@ -22,34 +18,18 @@ const MAX_ENTRIES: usize = 64;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_SUBSCRIBERS: usize = 128;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    Stats,
-    Dashboard,
-    Overview,
-    Breakdowns {
-        funnels: bool,
-        section: crate::breakdowns::Section,
-        measure: crate::breakdowns::Measure,
-    },
-}
-
 #[derive(Clone)]
 pub(super) struct Key {
     pub manifest: Weak<Sites>,
-    pub site: Option<SiteId>,
-    pub host: Option<Hostname>,
     pub range: Range,
-    pub kind: Kind,
+    pub target: Target,
 }
 
 impl PartialEq for Key {
     fn eq(&self, other: &Self) -> bool {
         self.manifest.ptr_eq(&other.manifest)
-            && self.site == other.site
-            && self.host == other.host
             && self.range == other.range
-            && self.kind == other.kind
+            && self.target == other.target
     }
 }
 
@@ -59,9 +39,12 @@ pub(super) struct Payload {
     pub archive: Option<&'static str>,
 }
 
-pub(super) type Outcome = Result<Payload, (StatusCode, &'static str)>;
-pub(super) const BUSY: (StatusCode, &str) = (
-    StatusCode::SERVICE_UNAVAILABLE,
+pub(super) type Failure = (Code, &'static str);
+pub(super) type Outcome = Result<Payload, Failure>;
+pub(super) const WORKER_FAILED: Failure =
+    (Code::ReportWorkerUnavailable, "report worker unavailable");
+pub(super) const BUSY: Failure = (
+    Code::ReportCapacityReached,
     "historical query capacity reached",
 );
 type Completion = watch::Sender<Option<Outcome>>;
@@ -92,7 +75,7 @@ fn response(result: Outcome, source: &'static str) -> ApiResult {
             }
             Ok(http.content_type("application/json").body(payload.body))
         }
-        Err((status, message)) => Ok(json_error(status, message)),
+        Err((code, message)) => Ok(code.response(message)),
     }
 }
 
@@ -155,10 +138,7 @@ impl ReportCache {
                 }
                 if refresh && (cooling || refreshes.len() >= MAX_ENTRIES) {
                     return response(
-                        Err((
-                            StatusCode::TOO_MANY_REQUESTS,
-                            "report refresh limit reached",
-                        )),
+                        Err((Code::RefreshLimited, "report refresh limit reached")),
                         "",
                     );
                 }
@@ -203,10 +183,9 @@ impl ReportCache {
                 entries.push_back(entry);
                 let cache = self.clone();
                 tokio::spawn(async move {
-                    let result = tokio::spawn(load(background)).await.unwrap_or(Err((
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "report worker unavailable",
-                    )));
+                    let result = tokio::spawn(load(background))
+                        .await
+                        .unwrap_or(Err(WORKER_FAILED));
                     let mut entries = cache.0.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(entry) = entries.entries.iter_mut().find(|e| e.key == key) {
                         entry.pending = None;
@@ -216,7 +195,7 @@ impl ReportCache {
                                     .then(|| (Instant::now(), value.clone()));
                             }
                             // A rollup can permanently invalidate a cached range.
-                            Err((StatusCode::BAD_REQUEST, _)) => entry.value = None,
+                            Err((Code::InvalidRange, _)) => entry.value = None,
                             Err(_) => {}
                         }
                     }
@@ -240,8 +219,10 @@ impl ReportCache {
 
 #[cfg(test)]
 mod tests {
+    use super::super::SiteReport;
     use super::*;
-    use actix_web::web::Query;
+    use crate::model::SiteId;
+    use actix_web::{http::StatusCode, web::Query};
     use tokio::sync::oneshot;
 
     fn key() -> Key {
@@ -252,10 +233,11 @@ mod tests {
                 .unwrap();
         Key {
             manifest: Weak::new(),
-            site: Some(SiteId::try_from("analytics".to_owned()).unwrap()),
+            target: Target::Site(
+                SiteId::try_from("analytics".to_owned()).unwrap(),
+                SiteReport::Stats,
+            ),
             range,
-            host: None,
-            kind: Kind::Stats,
         }
     }
 
@@ -403,7 +385,7 @@ mod tests {
         let cache = ReportCache::default();
         cache.serve(key(), false, |_| compute()).await.unwrap();
         cache.0.lock().unwrap().entries[0].value.as_mut().unwrap().0 = Instant::now() - TTL;
-        let invalid = (StatusCode::BAD_REQUEST, "rolled-up history");
+        let invalid = (Code::InvalidRange, "rolled-up history");
         let response = cache
             .serve(key(), false, move |background| async move {
                 assert!(background);
@@ -469,7 +451,10 @@ mod tests {
         cache.serve(key(), true, |_| compute()).await.unwrap();
         for n in 0..MAX_ENTRIES {
             let mut other = key();
-            other.site = Some(SiteId::try_from(format!("site-{n}")).unwrap());
+            other.target = Target::Site(
+                SiteId::try_from(format!("site-{n}")).unwrap(),
+                SiteReport::Stats,
+            );
             cache.serve(other, false, |_| compute()).await.unwrap();
         }
         let response = cache

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 // Declaration order also determines the serialized order of report sections.
 macro_rules! dimensions {
     ($($variant:ident => ($name:literal, $column:literal)),+ $(,)?) => {
+        #[cfg_attr(test, derive(schemars::JsonSchema))]
         #[derive(Clone, Copy, Debug, Ord, PartialOrd, PartialEq, Eq, Deserialize, Serialize)]
         pub enum Dimension {
             $(#[serde(rename = $name)] $variant),+

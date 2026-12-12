@@ -45,6 +45,7 @@ impl CacheStatus {
     }
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Dashboard {
     pub stats: Stats,

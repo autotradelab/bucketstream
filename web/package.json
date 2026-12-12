@@ -6,6 +6,7 @@
   "license": "Elastic-2.0",
   "type": "module",
   "scripts": {
+    "generate:reports": "node scripts/generate-reports.mjs",
     "check": "biome check . --error-on-warnings",
     "format": "biome format --write .",
     "lint": "biome lint . --error-on-warnings",

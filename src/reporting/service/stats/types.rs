@@ -5,6 +5,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub(super) struct HostStats {
     pub(super) host: Hostname,
@@ -12,6 +13,7 @@ pub(super) struct HostStats {
     pub(super) counts: Counts,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub(super) struct Bucket {
     pub(super) start: DateTime<Utc>,
@@ -21,6 +23,7 @@ pub(super) struct Bucket {
     pub(super) daily_visits: Option<DailyVisits>,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Stats {
     pub(super) site: SiteId,
@@ -54,6 +57,7 @@ impl Stats {
     }
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Default, Serialize)]
 pub(super) struct VisitMetrics {
     pub(super) approximate_visitors: bool,
@@ -65,6 +69,7 @@ pub(super) struct VisitMetrics {
     pub(super) visit_duration_seconds: Option<f64>,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Default, Serialize)]
 pub(super) struct DailyVisits {
     pub(super) visit_duration_seconds: Option<f64>,

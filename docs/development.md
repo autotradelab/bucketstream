@@ -44,6 +44,20 @@ pnpm --dir web run test:tracker
 
 The production build writes to `web/dist/`. Rust serves the static bundle directly. Edit the tracker in [web/tracker/src](../web/tracker/src) and commit the regenerated [web/public/tracker.js](../web/public/tracker.js). Use `pnpm --dir web run build:tracker` to rebuild it independently, or `watch:tracker` and `typecheck:tracker` during development. Rust embeds the tracker at compile time, so rebuild and restart it after tracker changes.
 
+## Update report responses
+
+The [report schema](reports.schema.json) indexes the Rust responses under `$defs`. The top-level object groups the types for generation. Each route returns its own response. The web client infers its types from [generated Zod validators](../web/src/lib/reports.generated.ts). Only tests need the Rust schema generator.
+
+After changing a serialized report or site type, run these commands from the repository root and commit both generated files.
+
+```sh
+UPDATE_REPORT_SCHEMA=1 cargo test --locked report_contract
+pnpm --dir web run generate:reports
+node --test web/test/*.test.ts
+```
+
+The Rust and web tests check each step for drift. Keep older-server compatibility in [the generator](../web/scripts/generate-reports.mjs) and labels, colors and icons in [reporting.ts](../web/src/lib/reporting.ts).
+
 ## Format and lint
 
 CI checks formatting and linting on pull requests and pushes to `main`. Rust uses Rustfmt and Clippy. The dashboard and tracker use [Biome](https://biomejs.dev/), with the generated tracker bundle and generated Astryx theme module excluded from formatting.
@@ -92,13 +106,13 @@ Run `python3 -B -m unittest discover -s scripts` to check the offline [catalog c
 
 | File | Responsibility |
 | --- | --- |
-| [src/config.rs](../src/config.rs) | Server environment variables, defaults, validation, and fixed operational limits |
+| [src/config/mod.rs](../src/config/mod.rs) | Server environment variables, defaults, validation, and fixed operational limits |
 | [src/main.rs](../src/main.rs) | Listener startup, shared service wiring, and graceful shutdown |
 | [src/http/](../src/http/) | Collector, reporting, and site-administration routes, request validation, and HTTP responses |
 | [src/model/mod.rs](../src/model/mod.rs), [src/site_manifest.rs](../src/site_manifest.rs) | Site and event types, hostname lookup, and the S3 site registry |
-| [src/spool.rs](../src/spool.rs), [src/archive/mod.rs](../src/archive/mod.rs) | Durable ingestion, archiving, and compaction |
+| [src/spool/mod.rs](../src/spool/mod.rs), [src/archive/mod.rs](../src/archive/mod.rs) | Durable ingestion, archiving, and compaction |
 | [reporting types](../src/reporting/types.rs), [snapshots](../src/reporting/snapshot.rs) | Time ranges, site selection, and consistent SQLite and DuckLake reads |
 | [src/reporting/service.rs](../src/reporting/service.rs), [stats](../src/reporting/service/stats/mod.rs) | Snapshot coordination, historical totals, and visit metrics |
 | [src/breakdowns/](../src/breakdowns/mod.rs), [src/funnels/](../src/funnels/mod.rs) | Ranked dimensions and ordered session funnels |
-| [src/telemetry.rs](../src/telemetry.rs), [src/visitor.rs](../src/visitor.rs) | Attribution, geography, device enrichment, and daily visitor IDs |
+| [src/telemetry/mod.rs](../src/telemetry/mod.rs), [src/visitor.rs](../src/visitor.rs) | Attribution, geography, device enrichment, and daily visitor IDs |
 | [web/src](../web/src), [web/tracker/src](../web/tracker/src) | React dashboard and standalone TypeScript tracker |

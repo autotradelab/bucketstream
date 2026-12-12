@@ -1,41 +1,23 @@
 import * as z from "zod/mini"
+import {
+  type RowSchema as breakdownRow,
+  ReportSchema as breakdownSchema,
+  type DimensionSchema,
+  DashboardSchema as dashboardSchema,
+  type FunnelSchema as funnel,
+  type StepSchema as funnelStep,
+  type HostStatsSchema as hostCounts,
+  OverviewSchema as overviewSchema,
+  RealtimeSchema as realtimeSchema,
+  SiteSchema as siteSchema,
+  StatsSchema as statsSchema,
+} from "./reports.generated.ts"
 
-const count = z.int().check(z.nonnegative())
-const funnelStep = z.object({ kind: z.enum(["page", "event"]), value: z.string() })
-const funnel = z.object({ name: z.string(), steps: z.array(funnelStep) })
+export { breakdownSchema, dashboardSchema, overviewSchema, realtimeSchema, siteSchema, statsSchema }
 export type Funnel = z.infer<typeof funnel>
 export type FunnelStep = z.infer<typeof funnelStep>
-export const siteSchema = z.object({
-  id: z.string(),
-  host: z.string(),
-  funnels: z.optional(z.array(funnel)),
-  goals: z.optional(z.array(z.string())),
-})
 export const sitesSchema = z.array(siteSchema)
-const totals = z.object({ events: count, pageviews: count })
-const hostCounts = z.extend(totals, { host: z.string() })
-const siteCounts = z.extend(totals, { site: z.string(), hosts: z.array(hostCounts) })
-export const realtimeSchema = z.extend(siteCounts, { window_seconds: z.int().check(z.positive()) })
-export const statsSchema = z.extend(siteCounts, {
-  rolled_up: z.optional(z.boolean()),
-  unique_visitors: z.nullable(count),
-  total_visits: z.nullable(count),
-  session_pageviews: z.optional(z.nullable(count)),
-  views_per_visit: z.nullable(z.number()),
-  bounce_rate: z.nullable(z.number()),
-  visit_duration_seconds: z.nullable(z.number()),
-  from: z.iso.datetime({ offset: true }),
-  to: z.iso.datetime({ offset: true }),
-  interval: z.enum(["hour", "day"]),
-  series: z.array(
-    z.extend(totals, {
-      start: z.iso.datetime({ offset: true }),
-      unique_visitors: z.optional(count),
-      total_visits: z.optional(count),
-      visit_duration_seconds: z.optional(z.nullable(z.number())),
-    }),
-  ),
-})
+
 export const dimensions = {
   channels: { plural: "channels", singular: "Channel", icon: "channel", color: "acquisition" },
   sources: { plural: "sources", singular: "Source", icon: "origin", color: "acquisition" },
@@ -59,35 +41,12 @@ export const dimensions = {
   campaign_content: { plural: "UTM content values", singular: "UTM content", color: "acquisition" },
   campaign_terms: { plural: "UTM terms", singular: "UTM term", color: "acquisition" },
   events: { plural: "custom events", singular: "Event", color: "custom" },
-} as const
+} as const satisfies Record<z.infer<typeof DimensionSchema>, unknown>
 
 export type BreakdownDimension = keyof typeof dimensions
 export type BreakdownSection = BreakdownDimension | "visible"
 export type Measure = "count" | "visitors"
 export type BreakdownSelection = { section: BreakdownSection; measure: Measure }
-
-const breakdownRow = z.object({
-  label: z.string(),
-  country: z.nullable(z.string()),
-  count,
-  visitors: z.nullable(count),
-  icon_host: z.optional(z.string()),
-})
-export const breakdownSchema = z.object({
-  visitor_count_accuracy: z.optional(z.enum(["exact", "estimated", "unavailable"])),
-  funnels: z.optional(z.array(z.extend(funnel, { reached: z.array(count) }))),
-  funnel_limit_reached: z.optional(z.boolean()),
-  funnel_raw_from: z.optional(z.int()),
-  rolled_up: z.optional(z.boolean()),
-  referrer_coverage: z.optional(z.object({ recorded_pageviews: count, total_pageviews: count })),
-  sections: z.partialRecord(
-    z.enum(Object.keys(dimensions) as BreakdownDimension[]),
-    z.array(breakdownRow),
-  ),
-})
-
-export const overviewSchema = z.object({ sites: sitesSchema, reports: z.array(statsSchema) })
-export const dashboardSchema = z.object({ stats: statsSchema, breakdowns: breakdownSchema })
 
 export type Stats = z.infer<typeof statsSchema>
 export type Site = z.infer<typeof siteSchema>

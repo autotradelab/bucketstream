@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reports",
+  "type": "object",
+  "properties": {
+    "dashboard": {
+      "$ref": "#/$defs/Dashboard"
+    },
+    "dimensions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Dimension"
+      }
+    },
+    "overview": {
+      "$ref": "#/$defs/Overview"
+    },
+    "realtime": {
+      "$ref": "#/$defs/Realtime"
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Site"
+      }
+    }
+  },
+  "required": [
+    "dashboard",
+    "overview",
+    "realtime",
+    "sites",
+    "dimensions"
+  ],
+  "$defs": {
+    "Bucket": {
+      "description": "Every accepted event contributes to events. Pageviews are the pageview subset,\nand custom events are the remaining events.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "pageviews": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "total_visits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "unique_visitors": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "visit_duration_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "start",
+        "events",
+        "pageviews"
+      ]
+    },
+    "Dashboard": {
+      "type": "object",
+      "properties": {
+        "breakdowns": {
+          "$ref": "#/$defs/Report"
+        },
+        "stats": {
+          "$ref": "#/$defs/Stats"
+        }
+      },
+      "required": [
+        "stats",
+        "breakdowns"
+      ]
+    },
+    "Dimension": {
+      "type": "string",
+      "enum": [
+        "channels",
+        "sources",
+        "referrers",
+        "campaigns",
+        "campaign_sources",
+        "campaign_media",
+        "campaign_content",
+        "campaign_terms",
+        "pages",
+        "entry_pages",
+        "exit_pages",
+        "countries",
+        "regions",
+        "cities",
+        "browsers",
+        "operating_systems",
+        "devices",
+        "events"
+      ]
+    },
+    "EventName": {
+      "type": "string"
+    },
+    "Funnel": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/EventName"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "steps"
+      ]
+    },
+    "HostCounts": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "host": {
+          "$ref": "#/$defs/Hostname"
+        },
+        "pageviews": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "host",
+        "events",
+        "pageviews"
+      ]
+    },
+    "HostStats": {
+      "description": "Every accepted event contributes to events. Pageviews are the pageview subset,\nand custom events are the remaining events.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "host": {
+          "$ref": "#/$defs/Hostname"
+        },
+        "pageviews": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "host",
+        "events",
+        "pageviews"
+      ]
+    },
+    "Hostname": {
+      "type": "string"
+    },
+    "Interval": {
+      "type": "string",
+      "enum": [
+        "hour",
+        "day"
+      ]
+    },
+    "Overview": {
+      "type": "object",
+      "properties": {
+        "reports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stats"
+          }
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Website"
+          }
+        }
+      },
+      "required": [
+        "sites",
+        "reports"
+      ]
+    },
+    "Realtime": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostCounts"
+          }
+        },
+        "pageviews": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "site": {
+          "$ref": "#/$defs/SiteId"
+        },
+        "window_seconds": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "site",
+        "window_seconds",
+        "events",
+        "pageviews",
+        "hosts"
+      ]
+    },
+    "ReferrerCoverage": {
+      "type": "object",
+      "properties": {
+        "recorded_pageviews": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total_pageviews": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "recorded_pageviews",
+        "total_pageviews"
+      ]
+    },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "funnel_limit_reached": {
+          "type": "boolean"
+        },
+        "funnel_raw_from": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "funnels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResultRow"
+          }
+        },
+        "referrer_coverage": {
+          "$ref": "#/$defs/ReferrerCoverage"
+        },
+        "rolled_up": {
+          "type": "boolean"
+        },
+        "sections": {
+          "type": "object",
+          "properties": {
+            "browsers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "campaign_content": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "campaign_media": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "campaign_sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "campaign_terms": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "campaigns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "cities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "devices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "entry_pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "exit_pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "operating_systems": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "referrers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Row"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "visitor_count_accuracy": {
+          "$ref": "#/$defs/VisitorAccuracy"
+        }
+      },
+      "required": [
+        "visitor_count_accuracy",
+        "funnel_limit_reached",
+        "rolled_up",
+        "sections",
+        "referrer_coverage"
+      ]
+    },
+    "ResultRow": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/EventName"
+        },
+        "reached": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "steps",
+        "reached"
+      ]
+    },
+    "Row": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon_host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "visitors": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "label",
+        "country",
+        "count",
+        "visitors"
+      ]
+    },
+    "Site": {
+      "type": "object",
+      "properties": {
+        "funnels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Funnel"
+          }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventName"
+          }
+        },
+        "host": {
+          "$ref": "#/$defs/Hostname"
+        },
+        "id": {
+          "$ref": "#/$defs/SiteId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "host"
+      ]
+    },
+    "SiteId": {
+      "type": "string"
+    },
+    "Stats": {
+      "description": "Every accepted event contributes to events. Pageviews are the pageview subset,\nand custom events are the remaining events.",
+      "type": "object",
+      "properties": {
+        "approximate_visitors": {
+          "type": "boolean"
+        },
+        "bounce_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "events": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostStats"
+          }
+        },
+        "interval": {
+          "$ref": "#/$defs/Interval"
+        },
+        "pageviews": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "rolled_up": {
+          "type": "boolean"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Bucket"
+          }
+        },
+        "session_pageviews": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "site": {
+          "$ref": "#/$defs/SiteId"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "total_visits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "unique_visitors": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "views_per_visit": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "visit_duration_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "site",
+        "from",
+        "to",
+        "interval",
+        "rolled_up",
+        "events",
+        "pageviews",
+        "approximate_visitors",
+        "unique_visitors",
+        "total_visits",
+        "session_pageviews",
+        "views_per_visit",
+        "bounce_rate",
+        "visit_duration_seconds",
+        "hosts",
+        "series"
+      ]
+    },
+    "Step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "value": {
+              "$ref": "#/$defs/EventName"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    },
+    "VisitorAccuracy": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "estimated",
+        "unavailable"
+      ]
+    },
+    "Website": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/Hostname"
+        },
+        "id": {
+          "$ref": "#/$defs/SiteId"
+        }
+      },
+      "required": [
+        "id",
+        "host"
+      ]
+    }
+  }
+}

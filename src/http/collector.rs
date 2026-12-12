@@ -4,7 +4,7 @@ use actix_web::{
     HttpMessage, HttpRequest, HttpResponse,
     body::MessageBody,
     dev::{ServiceRequest, ServiceResponse},
-    http::{Method, StatusCode, header},
+    http::{Method, header},
     middleware::Next,
     web,
 };
@@ -12,7 +12,7 @@ use serde::Serialize;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use super::{State, json_error};
+use super::{Code, State};
 use crate::{
     client_ip::matches_network,
     config,
@@ -49,8 +49,7 @@ pub(super) async fn browser_origin(
                     .is_some_and(|state| state.sites.snapshot().host_site(host).is_some())
         });
         let Some(host) = host else {
-            let mut response =
-                json_error(StatusCode::FORBIDDEN, "browser origin is not registered");
+            let mut response = Code::OriginForbidden.response("browser origin is not registered");
             response
                 .headers_mut()
                 .append(header::VARY, header::HeaderValue::from_static("Origin"));
@@ -100,10 +99,7 @@ pub(super) async fn admit_ingest(
         }
         let ip = client_ip.or_else(|| req.peer_addr().map(|peer| peer.ip()));
         if let Some(retry_after) = state.ingest_rate_limit.check(ip) {
-            let mut response = json_error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "client IP rate limit exceeded",
-            );
+            let mut response = Code::IngestRateLimited.response("client IP rate limit exceeded");
             let headers = response.headers_mut();
             headers.insert(header::RETRY_AFTER, header::HeaderValue::from(retry_after));
             headers.insert(
@@ -125,7 +121,7 @@ pub(super) async fn ingest(
 }
 
 async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> HttpResponse {
-    let invalid = |message| json_error(StatusCode::BAD_REQUEST, message);
+    let invalid = |message| Code::InvalidEvent.response(message);
     if !matches!(body.url.scheme(), "http" | "https")
         || !body.url.username().is_empty()
         || body.url.password().is_some()
@@ -151,10 +147,7 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
         .get::<Hostname>()
         .is_some_and(|origin| sites.host_site(origin) != Some(site))
     {
-        return json_error(
-            StatusCode::FORBIDDEN,
-            "browser origin is outside the tracking site",
-        );
+        return Code::OriginForbidden.response("browser origin is outside the tracking site");
     }
     if body.url.path().len() > config::MAX_PAGE_PATH_BYTES {
         return invalid("page path exceeds 2048 bytes");
@@ -181,7 +174,7 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
             {
                 Ok(visitor) => visitor,
                 Err(_) => {
-                    return json_error(StatusCode::SERVICE_UNAVAILABLE, "visitor key unavailable");
+                    return Code::VisitorKeyUnavailable.response("visitor key unavailable");
                 }
             }
         }
@@ -197,7 +190,7 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
         details: None,
     };
     let (reply, accepted) = oneshot::channel();
-    let overloaded = || json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is at capacity");
+    let overloaded = || Code::CollectorAtCapacity.response("collector is at capacity");
     if !state.ingest.try_send(spool::Submission {
         event,
         telemetry,
@@ -205,7 +198,7 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
         reply,
     }) {
         if !state.ingest.is_open() {
-            return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
+            return Code::CollectorUnavailable.response("collector is unavailable");
         }
         return overloaded();
     }
@@ -216,10 +209,9 @@ async fn accept(state: &State, request: &HttpRequest, body: IncomingEvent) -> Ht
                 duplicate: matches!(outcome, spool::Outcome::Duplicate),
             })
         }
-        Ok(spool::Outcome::Conflict) => json_error(
-            StatusCode::CONFLICT,
-            "event ID already used for different event data",
-        ),
+        Ok(spool::Outcome::Conflict) => {
+            Code::DuplicateEventConflict.response("event ID already used for different event data")
+        }
         Ok(spool::Outcome::Unavailable) | Err(_) => overloaded(),
     }
 }

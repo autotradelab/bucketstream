@@ -85,3 +85,12 @@ test("overview pageviews reconcile with every site's totals and chart buckets", 
   assert.equal(combined.pageviews, 7)
   assert.deepEqual(combined.series.map((point) => point.pageviews), [5, 2])
 })
+
+test("visitor estimates survive validation and aggregation", async () => {
+  const { statsSchema } = await import("../src/lib/reporting.ts")
+  const report = statsSchema.parse({
+    ...site, from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z",
+    series: [], approximate_visitors: true,
+  })
+  assert.equal(combineReports([site, report])?.approximate_visitors, true)
+})

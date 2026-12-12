@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use url::Host;
 use uuid::Uuid;
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
 #[serde(try_from = "String")]
 pub struct SiteId(String);
@@ -42,6 +43,7 @@ impl SiteId {
     }
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
 #[serde(try_from = "String")]
 pub struct Hostname(String);

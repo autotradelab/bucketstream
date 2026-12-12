@@ -2,6 +2,7 @@ use super::Dimension;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub(super) struct Row {
     pub(super) label: String,
@@ -12,6 +13,7 @@ pub(super) struct Row {
     pub(super) icon_host: Option<String>,
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Default, Serialize)]
 pub(super) struct ReferrerCoverage {
     pub(super) recorded_pageviews: i64,
@@ -20,6 +22,7 @@ pub(super) struct ReferrerCoverage {
 
 const EXACT_PAGEVIEW_LIMIT: i64 = 250_000;
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum VisitorAccuracy {
@@ -38,6 +41,7 @@ impl VisitorAccuracy {
     }
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Report {
     pub(super) visitor_count_accuracy: VisitorAccuracy,

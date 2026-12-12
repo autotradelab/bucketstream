@@ -2,6 +2,7 @@ use crate::model::EventName;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(
     tag = "kind",
@@ -14,6 +15,7 @@ pub enum Step {
     Event(EventName),
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Funnel {
@@ -69,6 +71,7 @@ impl Funnel {
     }
 }
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct ResultRow {
     #[serde(flatten)]

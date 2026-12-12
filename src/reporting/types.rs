@@ -5,6 +5,7 @@ use crate::{
 use chrono::{DateTime, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Interval {
@@ -106,6 +107,7 @@ impl ReportQuery {
 
 /// Every accepted event contributes to events. Pageviews are the pageview subset,
 /// and custom events are the remaining events.
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Counts {
     pub events: i64,

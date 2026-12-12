@@ -1,6 +1,6 @@
 //! Site registry administration and readiness.
 
-use super::{State, json_error};
+use super::{Code, State};
 use crate::{
     model::{EventName, Hostname, SiteId},
     site_manifest, spool,
@@ -20,10 +20,10 @@ pub(super) async fn list_sites(state: web::Data<State>) -> HttpResponse {
 
 pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
     if !state.ingest.is_writable() {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
+        return Code::CollectorUnavailable.response("collector is unavailable");
     }
     let Ok(permit) = state.readiness_slots.clone().try_acquire_owned() else {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "readiness check is busy");
+        return Code::ReadinessBusy.response("readiness check is busy");
     };
     let path = state.spool_path.clone();
     let capacity = web::block(move || {
@@ -34,7 +34,7 @@ pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
     .ok()
     .and_then(Result::ok);
     if !state.ingest.is_writable() {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable");
+        return Code::CollectorUnavailable.response("collector is unavailable");
     }
     pending_capacity_response(capacity)
 }
@@ -42,11 +42,8 @@ pub(super) async fn readiness(state: web::Data<State>) -> HttpResponse {
 fn pending_capacity_response(capacity: Option<bool>) -> HttpResponse {
     match capacity {
         Some(true) => HttpResponse::NoContent().finish(),
-        Some(false) => json_error(StatusCode::SERVICE_UNAVAILABLE, "collector spool is full"),
-        None => json_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "collector spool is unavailable",
-        ),
+        Some(false) => Code::CollectorUnavailable.response("collector spool is full"),
+        None => Code::CollectorUnavailable.response("collector spool is unavailable"),
     }
 }
 
@@ -81,7 +78,7 @@ pub(super) async fn admin_readiness(state: web::Data<State>) -> HttpResponse {
     if state.ingest.is_open() {
         HttpResponse::NoContent().finish()
     } else {
-        json_error(StatusCode::SERVICE_UNAVAILABLE, "collector is unavailable")
+        Code::CollectorUnavailable.response("collector is unavailable")
     }
 }
 
@@ -93,7 +90,7 @@ pub(super) struct NewSite {
 
 pub(super) async fn create_site(state: web::Data<State>, body: web::Json<NewSite>) -> HttpResponse {
     if !state.ingest.is_open() {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down");
+        return Code::ShuttingDown.response("server is shutting down");
     }
     match state.sites.create(body.into_inner().host).await {
         Ok((site, created)) => HttpResponse::build(if created {
@@ -124,29 +121,36 @@ pub(super) async fn admit_write(
         != Some("1")
     {
         return Ok(req
-            .into_response(json_error(
-                StatusCode::FORBIDDEN,
-                "missing admin request header",
-            ))
+            .into_response(Code::AdminHeaderRequired.response("missing admin request header"))
             .map_into_right_body());
     }
     let slots = req
         .app_data::<web::Data<tokio::sync::Semaphore>>()
         .cloned()
-        .ok_or_else(|| actix_web::error::ErrorInternalServerError("admin admission unavailable"))?;
+        .ok_or_else(|| {
+            actix_web::error::InternalError::from_response(
+                "admin admission unavailable",
+                Code::AdminUnavailable.with_status(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "admin admission unavailable",
+                ),
+            )
+        })?;
     let Ok(_permit) = slots.try_acquire() else {
         return Ok(req
-            .into_response(json_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "site settings are busy; retry shortly",
-            ))
+            .into_response(Code::AdminBusy.response("site settings are busy; retry shortly"))
             .map_into_right_body());
     };
     // A stalled body must eventually release its slot. The manifest has its own,
     // shorter deadline for conditional S3 writes and conflict retries.
     tokio::time::timeout(crate::config::ADMIN_REQUEST_TIMEOUT, next.call(req))
         .await
-        .map_err(|_| actix_web::error::ErrorRequestTimeout("site settings request timed out"))?
+        .map_err(|_| {
+            actix_web::error::InternalError::from_response(
+                "admin timeout",
+                Code::AdminTimeout.response("site settings request timed out"),
+            )
+        })?
         .map(ServiceResponse::map_into_left_body)
 }
 
@@ -162,7 +166,7 @@ pub(super) async fn set_goal(
     body: web::Json<GoalChange>,
 ) -> HttpResponse {
     if !state.ingest.is_open() {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down");
+        return Code::ShuttingDown.response("server is shutting down");
     }
     match state.sites.set_goal(&site, &body.name, body.enabled).await {
         Ok(_) => HttpResponse::NoContent().finish(),
@@ -186,7 +190,7 @@ pub(super) async fn set_funnel(
     body: web::Json<FunnelChange>,
 ) -> HttpResponse {
     if !state.ingest.is_open() {
-        return json_error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down");
+        return Code::ShuttingDown.response("server is shutting down");
     }
     let change = body.into_inner();
     match state
@@ -206,19 +210,12 @@ pub(super) async fn set_funnel(
 
 fn mutation_error(error: site_manifest::CreateError) -> HttpResponse {
     match error {
-        site_manifest::CreateError::Missing => {
-            json_error(StatusCode::NOT_FOUND, "site is not configured")
-        }
-        site_manifest::CreateError::Invalid(message) => {
-            json_error(StatusCode::BAD_REQUEST, message)
-        }
-        site_manifest::CreateError::Conflict(message) => json_error(StatusCode::CONFLICT, &message),
+        site_manifest::CreateError::Missing => Code::UnknownSite.response("site is not configured"),
+        site_manifest::CreateError::Invalid(message) => Code::InvalidSettings.response(message),
+        site_manifest::CreateError::Conflict(message) => Code::SettingsConflict.response(&message),
         site_manifest::CreateError::Unavailable(error) => {
             eprintln!("site update failed: {error:#}");
-            json_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "could not save the site to S3; retry shortly",
-            )
+            Code::AdminUnavailable.response("could not save the site to S3; retry shortly")
         }
     }
 }

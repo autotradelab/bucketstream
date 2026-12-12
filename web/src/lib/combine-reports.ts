@@ -47,6 +47,7 @@ export function combineReports(reports: Stats[]): Stats | undefined {
     visit_duration_seconds: visitDuration,
     hosts: reports.flatMap((report) => report.hosts),
     series: [...buckets.values()].sort((a, b) => a.start.localeCompare(b.start)),
+    approximate_visitors: reports.some((report) => report.approximate_visitors),
     rolled_up: reports.some((report) => report.rolled_up),
   }
 }
