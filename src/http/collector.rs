@@ -223,3 +223,6 @@ pub(super) async fn tracker() -> HttpResponse {
         .content_type("text/javascript; charset=utf-8")
         .body(include_str!("../../web/public/tracker.js"))
 }
+
+#[cfg(test)]
+mod tests;

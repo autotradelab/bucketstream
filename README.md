@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="Cargo.toml"><img alt="Rust 1.96+" src="https://img.shields.io/badge/Rust-1.96%2B-C35D38?style=flat-square&amp;logo=rust&amp;labelColor=14273D"></a>
-  <a href="#test-coverage"><img alt="Rust line coverage snapshot of 79.46%" src="https://img.shields.io/badge/Rust_coverage-79.46%25-087D72?style=flat-square&amp;labelColor=14273D"></a>
+  <a href="#test-coverage"><img alt="Rust line coverage snapshot of 86.82%" src="https://img.shields.io/badge/Rust_coverage-86.82%25-087D72?style=flat-square&amp;labelColor=14273D"></a>
   <a href="#how-it-stays-fast"><img alt="DuckDB 2.0.1" src="https://img.shields.io/badge/DuckDB-2.0.1-FFCF44?style=flat-square&amp;logo=duckdb&amp;labelColor=14273D"></a>
   <a href="compose.yaml"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-246DB9?style=flat-square&amp;logo=docker&amp;logoColor=white&amp;labelColor=14273D"></a>
   <a href="charts/bucketstream/README.md"><img alt="Helm chart" src="https://img.shields.io/badge/Helm-chart-575AB4?style=flat-square&amp;logo=helm&amp;logoColor=white&amp;labelColor=14273D"></a>
@@ -344,7 +344,9 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 ## Test coverage
 
-The badge shows a local snapshot at [`6ffa0e7`](https://github.com/autotradelab/bucketstream/commit/6ffa0e7bb50c884d6bd28382bb27bcfa5a792308). **All 106 Rust tests passed**, including the optional DuckLake test. LLVM reported **79.46% line coverage** (7,372 of 9,278 lines) across `src/`, including Rust test modules. The dashboard, tracker, and Python scripts are outside this measurement.
+The badge shows an **86.82% Rust line coverage** snapshot from 136 passing tests (5,931 of 6,831 lines). The measurement includes the startup integration tests, excludes dedicated test source files, and still counts tests defined inline. Dashboard, tracker, and Python tests are outside this Rust total.
+
+The Rust workflow runs the coverage suite on pushes and pull requests, enforces an 82% line coverage floor, and attaches a fresh report to each successful run. The optional DuckLake test requires a locally installed extension and runs with `-- --include-ignored`.
 
 [Run the tests](docs/development.md) · [Rust workflow](.github/workflows/rust.yaml) · [Dashboard and tracker workflow](.github/workflows/tracker.yaml) · [Helm workflow](.github/workflows/helm.yaml)
 

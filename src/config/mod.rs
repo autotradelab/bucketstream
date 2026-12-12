@@ -11,6 +11,8 @@ mod archive_tuning_tests;
 #[cfg(test)]
 mod favicon_tests;
 #[cfg(test)]
+mod load_tests;
+#[cfg(test)]
 mod s3_url_style_tests;
 
 pub use archive::{ArchiveConfig, ArchiveTuning};

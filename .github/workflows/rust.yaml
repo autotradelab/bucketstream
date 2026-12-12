@@ -17,8 +17,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Install Rustfmt and Clippy
-        run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy
+      - name: Install Rust tooling
+        run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt --component clippy --component llvm-tools-preview
       - run: cargo +1.96.0 fmt --all --check
       - name: Install the pinned DuckDB test library
         run: |
@@ -32,5 +32,27 @@ jobs:
           tar -xzf "$archive" -C "$duckdb_dir"
           printf 'DUCKDB_LIB_DIR=%s\nLD_LIBRARY_PATH=%s\n' "$duckdb_dir" "$duckdb_dir" >> "$GITHUB_ENV"
       - run: cargo +1.96.0 clippy --all-targets --all-features --locked -- -D warnings
-      - run: cargo +1.96.0 test --all-targets --all-features --locked
+      - name: Install the pinned coverage tool
+        run: |
+          tools_dir="$RUNNER_TEMP/coverage-tools"
+          archive="$RUNNER_TEMP/cargo-llvm-cov.tar.gz"
+          mkdir -p "$tools_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$archive"
+          echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$tools_dir" cargo-llvm-cov
+          echo "$tools_dir" >> "$GITHUB_PATH"
+      - name: Run Rust tests and measure line coverage
+        shell: bash
+        run: |
+          cargo +1.96.0 llvm-cov --all-targets --all-features --locked \
+            --ignore-filename-regex '(^|/)(tests/|tests\.rs$|[^/]*_tests\.rs$|test_support\.rs$)' \
+            --fail-under-lines 82 --summary-only | tee "$RUNNER_TEMP/rust-coverage.txt"
+      - name: Publish coverage report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-coverage
+          path: ${{ runner.temp }}/rust-coverage.txt
+          if-no-files-found: error
       - run: python3 -B -m unittest discover -s scripts -p 'test_cleanup_checkpoints.py'

@@ -235,3 +235,57 @@ mod funnel_change_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod route_tests {
+    use crate::http::{configure_dashboard, test_support::TestState};
+    use actix_web::{App, http::StatusCode, test};
+    use anyhow::Result;
+    use serde_json::{Value, json};
+
+    #[actix_web::test]
+    async fn site_admin_rejects_reserved_goals_and_reports_unavailable_storage() -> Result<()> {
+        let fixture = TestState::new()?;
+        let app = test::init_service(
+            App::new()
+                .app_data(fixture.state.clone())
+                .app_data(actix_web::web::Data::new(tokio::sync::Semaphore::new(1)))
+                .configure(|routes| configure_dashboard(routes, true, None, None)),
+        )
+        .await;
+        for (path, payload, status, code) in [
+            (
+                "goals",
+                json!({"name":"pageview","enabled":true}),
+                StatusCode::BAD_REQUEST,
+                "INVALID_SETTINGS",
+            ),
+            (
+                "goals",
+                json!({"name":"signup","enabled":true}),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ADMIN_UNAVAILABLE",
+            ),
+            (
+                "funnels",
+                json!({"name":"Signup","steps":[{"kind":"page","value":"/"},{"kind":"event","value":"signup"}]}),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ADMIN_UNAVAILABLE",
+            ),
+        ] {
+            let request = test::TestRequest::put()
+                .uri(&format!("/api/admin/sites/one.test/{path}"))
+                .insert_header(("X-Bucketstream-Admin", "1"))
+                .set_json(payload)
+                .to_request();
+            let response = test::call_service(&app, request).await;
+            assert_eq!(response.status(), status, "{code}");
+            let body: Value = test::read_body_json(response).await;
+            assert_eq!(body["code"], code);
+        }
+        let sites = fixture.state.sites.snapshot();
+        assert!(sites.ordered()[0].goals.is_empty());
+        assert!(sites.ordered()[0].funnels.is_empty());
+        Ok(())
+    }
+}

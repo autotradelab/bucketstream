@@ -38,6 +38,31 @@ struct Manifest {
 const MANIFEST_PUT_TIMEOUT: Duration = Duration::from_secs(4);
 
 impl Registry {
+    #[cfg(test)]
+    pub(crate) fn for_test(sites: Sites, endpoint: &str) -> Self {
+        use aws_sdk_s3::config::{Credentials, Region, retry::RetryConfig};
+
+        Self {
+            current: ArcSwap::from_pointee(sites),
+            config: SiteManifestConfig {
+                bucket: "test-bucket".into(),
+                key: "sites.json".into(),
+                bootstrap: None,
+            },
+            client: Client::from_conf(
+                aws_sdk_s3::config::Builder::new()
+                    .behavior_version_latest()
+                    .endpoint_url(endpoint)
+                    .force_path_style(true)
+                    .region(Region::new("us-east-1"))
+                    .credentials_provider(Credentials::new("test", "test", None, None, "test"))
+                    .retry_config(RetryConfig::disabled())
+                    .build(),
+            ),
+            updates: Mutex::new(()),
+        }
+    }
+
     pub fn snapshot(&self) -> Arc<Sites> {
         self.current.load_full()
     }
@@ -397,7 +422,6 @@ mod funnel_edit_tests {
     async fn reconciles_a_committed_put_with_an_error_response_and_refreshes_on_conflict()
     -> Result<()> {
         use actix_web::{App, HttpResponse, HttpServer, web};
-        use aws_sdk_s3::config::{Credentials, Region, retry::RetryConfig};
         use std::{net::TcpListener, sync::Mutex as SyncMutex};
 
         let initial = br#"[{"id":"one","host":"one.test"}]"#.to_vec();
@@ -431,25 +455,7 @@ mod funnel_edit_tests {
         .listen(listener)?
         .run();
         let task = actix_web::rt::spawn(server);
-        let registry = Registry {
-            current: ArcSwap::from_pointee(Sites::parse(&initial)?),
-            config: SiteManifestConfig {
-                bucket: "test-bucket".into(),
-                key: "sites.json".into(),
-                bootstrap: None,
-            },
-            client: Client::from_conf(
-                aws_sdk_s3::config::Builder::new()
-                    .behavior_version_latest()
-                    .endpoint_url(endpoint)
-                    .force_path_style(true)
-                    .region(Region::new("us-east-1"))
-                    .credentials_provider(Credentials::new("test", "test", None, None, "test"))
-                    .retry_config(RetryConfig::disabled())
-                    .build(),
-            ),
-            updates: Mutex::new(()),
-        };
+        let registry = Registry::for_test(Sites::parse(&initial)?, &endpoint);
         let site = SiteId::try_from("one".to_owned())?;
         let name = EventName::try_from("Purchase".to_owned())?;
         let steps = |page: &str| vec![Step::Page(page.into()), Step::Page("/done".into())];
@@ -473,6 +479,129 @@ mod funnel_edit_tests {
             registry.snapshot().ordered()[0].funnels[0].steps,
             steps("/checkout")
         );
+        task.abort();
+        Ok(())
+    }
+
+    #[actix_web::test]
+    async fn manifest_edits_handle_idempotence_and_failed_conditional_writes() -> Result<()> {
+        use actix_web::{App, HttpResponse, HttpServer, http::StatusCode, web};
+        use std::{net::TcpListener, sync::Mutex as SyncMutex};
+
+        struct Object {
+            body: Vec<u8>,
+            etag: bool,
+            put_status: StatusCode,
+            writes: usize,
+        }
+
+        let initial = br#"[{"id":"one","host":"one.test"}]"#;
+        let object = web::Data::new(SyncMutex::new(Object {
+            body: initial.to_vec(),
+            etag: true,
+            put_status: StatusCode::OK,
+            writes: 0,
+        }));
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("http://{}", listener.local_addr()?);
+        let server_state = object.clone();
+        let server = HttpServer::new(move || {
+            App::new().app_data(server_state.clone()).service(
+                web::resource("/test-bucket/sites.json")
+                    .route(
+                        web::get().to(|object: web::Data<SyncMutex<Object>>| async move {
+                            let object = object.lock().unwrap();
+                            let mut response = HttpResponse::Ok();
+                            if object.etag {
+                                response.insert_header(("ETag", "\"manifest\""));
+                            }
+                            response.body(object.body.clone())
+                        }),
+                    )
+                    .route(web::put().to(
+                        |request: actix_web::HttpRequest,
+                         object: web::Data<SyncMutex<Object>>,
+                         body: web::Bytes| async move {
+                            assert_eq!(request.headers().get("If-Match").unwrap(), "\"manifest\"");
+                            let mut object = object.lock().unwrap();
+                            object.writes += 1;
+                            if object.put_status == StatusCode::OK {
+                                object.body = body.to_vec();
+                            }
+                            HttpResponse::build(object.put_status).finish()
+                        },
+                    )),
+            )
+        })
+        .workers(1)
+        .disable_signals()
+        .listen(listener)?
+        .run();
+        let task = actix_web::rt::spawn(server);
+        let registry = Registry::for_test(Sites::parse(initial)?, &endpoint);
+        let site = "one".to_owned().try_into()?;
+        let goal = "signup".to_owned().try_into()?;
+        assert!(matches!(
+            registry.set_goal(&site, &goal, true).await,
+            Ok(true)
+        ));
+        assert!(matches!(
+            registry.set_goal(&site, &goal, true).await,
+            Ok(false)
+        ));
+        assert_eq!(object.lock().unwrap().writes, 1);
+
+        object.lock().unwrap().etag = false;
+        let Err(CreateError::Unavailable(error)) = registry.set_goal(&site, &goal, false).await
+        else {
+            panic!("a write without an ETag must fail");
+        };
+        assert!(
+            error.to_string().contains("did not include an ETag"),
+            "{error:#}"
+        );
+        assert_eq!(object.lock().unwrap().writes, 1);
+
+        {
+            let mut object = object.lock().unwrap();
+            object.etag = true;
+            object.put_status = StatusCode::PRECONDITION_FAILED;
+        }
+        let Err(CreateError::Unavailable(error)) = registry.set_goal(&site, &goal, false).await
+        else {
+            panic!("persistent contention must fail");
+        };
+        assert!(error.to_string().contains("did not settle"), "{error:#}");
+        assert_eq!(object.lock().unwrap().writes, 1 + MANIFEST_UPDATE_ATTEMPTS);
+        assert_eq!(registry.snapshot().ordered()[0].goals, vec![goal]);
+        let mut large_site = serde_json::json!([{"id":"one","host":"one.test","goals":[]}]);
+        let empty_size = serde_json::to_vec(&large_site)?.len();
+        let goals = large_site[0]["goals"].as_array_mut().unwrap();
+        let available = MAX_MANIFEST_BYTES - empty_size + 1;
+        let per_goal = 100;
+        for index in 0..available / per_goal {
+            goals.push(serde_json::Value::String(format!(
+                "goal-{index:05}-{:0<86}",
+                "event"
+            )));
+        }
+        let remaining = available % per_goal;
+        if remaining >= 9 {
+            goals.push(serde_json::Value::String(format!(
+                "{:0<width$}",
+                "filler",
+                width = remaining - 3
+            )));
+        }
+        let body = serde_json::to_vec(&large_site)?;
+        assert!(body.len() <= MAX_MANIFEST_BYTES);
+        object.lock().unwrap().body = body;
+        let next_goal = "another-event".to_owned().try_into()?;
+        assert!(matches!(
+            registry.set_goal(&site, &next_goal, true).await,
+            Err(CreateError::Invalid("The site manifest would exceed 1 MiB"))
+        ));
+        assert_eq!(object.lock().unwrap().writes, 1 + MANIFEST_UPDATE_ATTEMPTS);
         task.abort();
         Ok(())
     }

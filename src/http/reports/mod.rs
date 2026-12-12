@@ -189,3 +189,6 @@ async fn serve_historical(
         })
         .await
 }
+
+#[cfg(test)]
+mod route_tests;

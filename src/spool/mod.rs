@@ -44,6 +44,19 @@ pub struct Ingest {
 }
 
 impl Ingest {
+    #[cfg(test)]
+    pub(crate) fn test_channel(capacity: usize) -> (Self, mpsc::Receiver<Submission>) {
+        let (sender, receiver) = mpsc::channel(capacity);
+        (
+            Self {
+                sender: Mutex::new(Some(sender)),
+                writable: Arc::new(AtomicBool::new(true)),
+                writer: thread::current(),
+            },
+            receiver,
+        )
+    }
+
     pub fn is_open(&self) -> bool {
         self.sender
             .lock()

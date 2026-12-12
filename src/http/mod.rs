@@ -5,6 +5,8 @@ mod error;
 mod ingest_rate_limit;
 mod reports;
 mod sites;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 use crate::{
     archive, config, reporting::service::ReportingService, site_manifest, spool, telemetry, visitor,

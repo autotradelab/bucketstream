@@ -345,4 +345,33 @@ mod tests {
         schedule.batch_ready();
         assert!(schedule.next <= Instant::now());
     }
+
+    #[tokio::test]
+    async fn shutdown_reports_archive_drain_failure() -> Result<()> {
+        let (sender, commands) = mpsc::channel();
+        let (done, finished) = oneshot::channel();
+        let shutdown = Shutdown {
+            sender,
+            threshold: 10,
+            finished,
+        };
+        let (spool_done, spool_drained) = oneshot::channel();
+        let worker = async {
+            let Command::Shutdown(wait_for_spool) = commands.try_recv()? else {
+                anyhow::bail!("expected an archive shutdown command");
+            };
+            spool_done.send(()).unwrap();
+            wait_for_spool.await?;
+            done.send(Err(anyhow::anyhow!("could not publish checkpoint")))
+                .unwrap();
+            Ok(())
+        };
+        let (flush, worker_run) = tokio::join!(biased; shutdown.flush(spool_drained), worker);
+        worker_run?;
+        assert_eq!(
+            flush.unwrap_err().to_string(),
+            "could not publish checkpoint"
+        );
+        Ok(())
+    }
 }

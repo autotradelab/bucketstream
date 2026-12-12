@@ -156,19 +156,28 @@ impl CatalogCheckpoint {
                 )
                 .build(),
         );
-        let data_prefix = config.data_path.path().trim_matches('/').to_owned();
+        Ok(Some(
+            Self::open_with_client(directory, &config.data_path, client).await?,
+        ))
+    }
+
+    async fn open_with_client(
+        directory: &Path,
+        data_path: &url::Url,
+        client: Client,
+    ) -> Result<Self> {
+        let data_prefix = data_path.path().trim_matches('/').to_owned();
         ensure!(
             !data_prefix.is_empty(),
             "catalog checkpoints require a dedicated S3 archive prefix"
         );
         let mut checkpoint = Self {
             client,
-            bucket: config
-                .data_path
+            bucket: data_path
                 .host_str()
                 .context("missing archive bucket")?
                 .to_owned(),
-            archive: config.data_path.as_str().to_owned(),
+            archive: data_path.as_str().to_owned(),
             prefix: format!("{data_prefix}/_bucketstream/catalog-v1/"),
             data_prefix,
             directory: directory.to_owned(),
@@ -216,7 +225,7 @@ impl CatalogCheckpoint {
             }
         }
         checkpoint.record(remote, None)?;
-        Ok(Some(checkpoint))
+        Ok(checkpoint)
     }
 
     fn record(&self, published: Option<&Manifest>, publishing: Option<&Manifest>) -> Result<()> {
@@ -519,76 +528,4 @@ async fn limited_body(mut body: ByteStream, limit: usize) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_recorded_heads_may_survive_a_restart() -> Result<()> {
-        let dir = std::env::temp_dir().join(format!("lineage-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&dir)?;
-        let published = Manifest {
-            format: 1,
-            archive: "s3://bucket/events/".to_owned(),
-            watermark: 5,
-            snapshot_id: Some(42),
-            catalog_bytes: 1,
-            chunks: vec![chunk_digest(b"a")],
-        };
-        let mut candidate = published.clone();
-        candidate.chunks[0] = chunk_digest(b"b");
-        let mut fork = candidate.clone();
-        fork.chunks[0] = chunk_digest(b"c");
-        let archive = &published.archive;
-        let mut journal = Lineage {
-            archive: archive.clone(),
-            published: Some(identity(&published)?),
-            publishing: Some(identity(&candidate)?),
-        };
-        journal.store(&dir)?;
-        let saved: Lineage = serde_json::from_reader(File::open(dir.join(JOURNAL))?)?;
-        saved.verify(archive, Some(&published))?;
-        saved.verify(archive, Some(&candidate))?;
-        assert!(saved.verify(archive, Some(&fork)).is_err());
-        assert!(saved.verify(archive, None).is_err());
-        assert!(
-            saved
-                .verify("s3://other/events/", Some(&published))
-                .is_err()
-        );
-        journal.published = journal.publishing.take();
-        journal.store(&dir)?;
-        let saved: Lineage = serde_json::from_reader(File::open(dir.join(JOURNAL))?)?;
-        saved.verify(archive, Some(&candidate))?;
-        assert!(saved.verify(archive, Some(&published)).is_err());
-        fs::remove_dir_all(dir)?;
-        Ok(())
-    }
-
-    #[test]
-    fn adoption_requires_matching_snapshot_and_active_files() -> Result<()> {
-        let dir = std::env::temp_dir();
-        let local = TemporaryCatalog::new(&dir);
-        let published = TemporaryCatalog::new(&dir);
-        for path in [&local.0, &published.0] {
-            Connection::open(path)?.execute_batch(
-                "CREATE TABLE ducklake_snapshot AS SELECT 1 AS snapshot_id, 123 AS snapshot_time;
-                 CREATE TABLE ducklake_data_file AS SELECT 0 AS data_file_id, 2 AS table_id,
-                     1 AS begin_snapshot, NULL::INTEGER AS end_snapshot, 'original.parquet' AS path;"
-            )?;
-        }
-        Connection::open(&local.0)?.execute_batch(
-            "INSERT INTO ducklake_snapshot VALUES (2, 456);
-             UPDATE ducklake_data_file SET end_snapshot = 2;",
-        )?;
-        verify_legacy_catalog(&local.0, &published.0)?;
-        Connection::open(&published.0)?
-            .execute_batch("UPDATE ducklake_snapshot SET snapshot_time = 789;")?;
-        assert!(verify_legacy_catalog(&local.0, &published.0).is_err());
-        Connection::open(&published.0)?.execute_batch(
-            "UPDATE ducklake_snapshot SET snapshot_time = 123;
-             UPDATE ducklake_data_file SET path = 'different.parquet';",
-        )?;
-        assert!(verify_legacy_catalog(&local.0, &published.0).is_err());
-        Ok(())
-    }
-}
+mod tests;
