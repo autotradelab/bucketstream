@@ -9,7 +9,7 @@ import {
   staleReportInterval,
 } from "../src/lib/api.ts"
 import { dashboardClient } from "../src/lib/dashboard-client.ts"
-import { dashboardQueryOptions, overviewQueryOptions, sitesKey } from "../src/lib/report-queries.ts"
+import { dashboardQueryOptions, overviewQueryOptions, settingsQueryOptions, sitesKey } from "../src/lib/report-queries.ts"
 import { makeRange, presets } from "../src/lib/range.ts"
 
 test("a new overview card refreshes full site discovery without dropping goals", async (t) => {
@@ -128,4 +128,54 @@ test("daily reports poll while visible and refresh stale data on focus", async (
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(observer.getCurrentResult().isStale, false)
+})
+
+test("settings load only event counts and share them with the funnel editor", async (t) => {
+  const client = new QueryClient()
+  t.after(() => client.clear())
+  const site = { id: "one", host: "one.test", goals: ["signup"] }
+  const range = makeRange(presets[1])
+  const calls: string[] = []
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    const url = new URL(path, "https://example.test")
+    assert.equal(url.pathname, "/api/v1/sites/one/breakdowns")
+    const params = url.searchParams
+    assert.equal(params.get("include_funnels"), "false")
+    assert.equal(params.has("host"), false)
+    const section = params.get("section")
+    assert.ok(section)
+    calls.push(`${section}:${params.get("measure")}`)
+    return Response.json({ sections: { [section]: [] } })
+  })
+
+  const observer = new QueryObserver(client, settingsQueryOptions(site, range, "pages", false))
+  const unsubscribe = observer.subscribe(() => {})
+  t.after(unsubscribe)
+  assert.deepEqual(calls, [])
+  await client.fetchQuery(settingsQueryOptions(site, range, "events", true))
+  assert.deepEqual(calls, ["events:count"])
+  await Promise.all([
+    client.fetchQuery(settingsQueryOptions(site, range, "events", true)),
+    client.fetchQuery(settingsQueryOptions(site, range, "pages", true)),
+  ])
+  assert.deepEqual(calls, ["events:count", "pages:visitors"])
+  const changed = { ...site, goals: ["paid"] }
+  await client.fetchQuery(settingsQueryOptions(changed, range, "events", true))
+  await client.fetchQuery(settingsQueryOptions(changed, range, "pages", true))
+  assert.deepEqual(calls, ["events:count", "pages:visitors", "events:count"])
+})
+
+test("reports use stable error codes and still handle message-only API responses", async (t) => {
+  const failures = [
+    { code: "REPORT_CAPACITY_REACHED", error: "Server is busy" },
+    { error: "historical query capacity reached" },
+    { code: "BREAKDOWNS_UNAVAILABLE", error: "historical query capacity reached" },
+  ]
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(failures.shift(), { status: 503, headers: { "Retry-After": "7" } }),
+  )
+  const request = () => readOverview(makeRange(presets[1]))
+  await assert.rejects(request(), /Try again in 7 seconds/)
+  await assert.rejects(request(), /Try again in 7 seconds/)
+  await assert.rejects(request(), /Traffic breakdowns could not be calculated/)
 })

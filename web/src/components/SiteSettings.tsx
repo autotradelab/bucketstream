@@ -3,12 +3,13 @@ import { Heading } from "@astryxdesign/core/Heading"
 import { HStack, VStack } from "@astryxdesign/core/Layout"
 import { Link } from "@astryxdesign/core/Link"
 import { Text } from "@astryxdesign/core/Text"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { Link as RouterLink } from "react-router"
-import { type BreakdownRow, errorMessage, type Site, setEventGoal } from "../lib/api"
+import { type BreakdownRow, errorMessage, type Range, type Site, setEventGoal } from "../lib/api"
 import { dashboardHref, type SettingsSection, settingsSections } from "../lib/dashboard-search"
 import { number } from "../lib/range"
+import { settingsQueryOptions } from "../lib/report-queries"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 import { FunnelSettings } from "./Funnels"
 import { TrackingInstructions } from "./TrackingSetup"
@@ -43,21 +44,26 @@ export function SiteSettings({
   search,
   admin,
   range,
-  pages,
+  rangeLabel,
   onSaved,
-  ...counts
-}: Counts & {
+}: {
   site: Site
-  pages?: BreakdownRow[]
   section: SettingsSection
   search: string
   admin: boolean
-  range: string
+  range: Range
+  rangeLabel: string
   onSaved: () => Promise<void>
 }) {
   const [name, setName] = useState("")
   const [copyStatus, setCopyStatus] = useState("")
   const goals = site.goals ?? []
+  const events = useQuery(settingsQueryOptions(site, range, "events", section === "events"))
+  const counts = {
+    events: events.data,
+    loaded: events.isSuccess,
+    error: events.error,
+  }
   const totals = new Map(counts.events?.map((row) => [row.label, row.count]))
   const edit = useMutation({
     mutationFn: ({ name, enabled }: { name: string; enabled: boolean }) =>
@@ -114,13 +120,7 @@ export function SiteSettings({
                 <TrackingInstructions site={site} />
               </>
             ) : section === "funnels" ? (
-              <FunnelSettings
-                site={site}
-                admin={admin}
-                pages={pages}
-                events={counts.events}
-                onSaved={onSaved}
-              />
+              <FunnelSettings site={site} admin={admin} range={range} onSaved={onSaved} />
             ) : (
               <>
                 <Heading level={2}>Custom events</Heading>
@@ -175,8 +175,8 @@ export function SiteSettings({
                 {goals.length ? (
                   <Text type="supporting">
                     Counts cover all domains for the last{" "}
-                    {range === "24h" ? "24 hours" : range.replace("d", " days")}. Call the snippet
-                    after the tracker loads when the action occurs.
+                    {rangeLabel === "24h" ? "24 hours" : rangeLabel.replace("d", " days")}. Call the
+                    snippet after the tracker loads when the action occurs.
                   </Text>
                 ) : (
                   <Text color="secondary">No event goals saved for this site.</Text>

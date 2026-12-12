@@ -131,23 +131,12 @@ export function readDashboard(
   )
 }
 
-export async function readBreakdowns(
+export function readBreakdowns(
   site: string,
   range: Range,
-  host?: string,
-  signal?: AbortSignal,
-  includeFunnels = true,
-  refresh = false,
-  selection?: BreakdownSelection,
+  { section, measure, signal }: BreakdownSelection & { signal?: AbortSignal },
 ) {
-  const query = new URLSearchParams(range)
-  if (refresh) query.set("refresh", "true")
-  if (selection) {
-    query.set("section", selection.section)
-    query.set("measure", selection.measure)
-  }
-  query.set("include_funnels", String(includeFunnels))
-  if (host) query.set("host", host)
+  const query = new URLSearchParams({ ...range, section, measure, include_funnels: "false" })
   return queueReport(
     () => read(sitePath(site, "breakdowns"), breakdownSchema, query, signal),
     signal,
@@ -202,6 +191,18 @@ function sitePath(site: string, route: "realtime" | "breakdowns" | "dashboard") 
   return `/api/v1/sites/${encodeURIComponent(site)}/${route}`
 }
 
+// During a rolling upgrade the API can still return a message without a code.
+function legacyReportCode(message: unknown) {
+  switch (message) {
+    case "historical query capacity reached":
+      return "REPORT_CAPACITY_REACHED"
+    case "historical stats are temporarily unavailable":
+      return "STATS_UNAVAILABLE"
+    case "historical breakdowns are temporarily unavailable":
+      return "BREAKDOWNS_UNAVAILABLE"
+  }
+}
+
 async function read<T>(
   path: string,
   schema: z.ZodMiniType<T>,
@@ -241,7 +242,8 @@ async function read<T>(
       throw new Error("Report refresh is temporarily limited. Try again in 30 seconds.")
     case 503: {
       const body = await response.json().catch(() => undefined)
-      if (body?.error === "historical query capacity reached") {
+      const code = body?.code ?? legacyReportCode(body?.error)
+      if (code === "REPORT_CAPACITY_REACHED") {
         const delay = response.headers.get("Retry-After")
         const seconds = delay && /^\d{1,6}$/.test(delay) ? Number(delay) : 0
         const retry = seconds
@@ -249,10 +251,14 @@ async function read<T>(
           : "Try again shortly."
         throw new Error(`The report server is busy processing other reports. ${retry}`)
       }
-      if (body?.error === "historical stats are temporarily unavailable")
+      if (code === "STATS_UNAVAILABLE")
         throw new Error("Traffic totals could not be calculated. Try again shortly.")
-      if (body?.error === "historical breakdowns are temporarily unavailable")
+      if (code === "BREAKDOWNS_UNAVAILABLE")
         throw new Error("Traffic breakdowns could not be calculated. Try again shortly.")
+      if (code === "DASHBOARD_UNAVAILABLE" || code === "OVERVIEW_UNAVAILABLE")
+        throw new Error("The traffic report could not be calculated. Try again shortly.")
+      if (code === "REALTIME_UNAVAILABLE")
+        throw new Error("Recent activity could not be loaded. Try again shortly.")
       throw new Error("Bucketstream is temporarily unavailable. Try again shortly.")
     }
   }

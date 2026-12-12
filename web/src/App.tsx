@@ -10,7 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector"
 import { StatusDot } from "@astryxdesign/core/StatusDot"
 import { Text } from "@astryxdesign/core/Text"
 import { Tooltip } from "@astryxdesign/core/Tooltip"
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LoaderCircle } from "lucide-react"
 import { useQueryStates } from "nuqs"
 import { useEffect, useMemo, useState } from "react"
@@ -29,7 +29,6 @@ import {
   canCreateSites,
   errorMessage,
   InvalidReportRange,
-  readBreakdowns,
   readRealtime,
   readSites,
   retryDashboardRead,
@@ -45,12 +44,7 @@ import {
   presets,
   rollingReportRefreshMs,
 } from "./lib/range"
-import {
-  dashboardKey,
-  dashboardQueryOptions,
-  reportCacheOptions,
-  sitesKey,
-} from "./lib/report-queries"
+import { dashboardKey, dashboardQueryOptions, sitesKey } from "./lib/report-queries"
 import type { Measure, ReportMetric } from "./lib/reporting"
 
 const viewPreferenceKey = "bucketstream.dashboardView"
@@ -150,23 +144,7 @@ export default function App() {
     ...dashboardQueryOptions(currentSite, range, host),
   })
   const [measure, setMeasure] = useState<Measure>("count")
-  const breakdownKey = [
-    "bucketstream",
-    "breakdowns",
-    site,
-    range,
-    settings ? undefined : host,
-    currentSite?.goals,
-    settings ? false : currentSite?.funnels,
-  ]
-  const breakdown = useQuery({
-    enabled: !!settings && settings !== "installation",
-    queryKey: breakdownKey,
-    queryFn: site
-      ? ({ signal }) => readBreakdowns(site, range, settings ? undefined : host, signal, !settings)
-      : skipToken,
-    ...reportCacheOptions(range),
-  })
+
   function selectSite(id: string) {
     const nextSite = id === ALL_SITES ? null : id
     if (selectedSite === nextSite && !selectedHost) return
@@ -316,13 +294,10 @@ export default function App() {
                   key={currentSite.id}
                   site={currentSite}
                   section={settings}
-                  pages={breakdown.data?.data.sections.pages}
                   search={search}
                   admin={siteAdmin.data === true}
-                  events={breakdown.data?.data.sections.events}
-                  loaded={breakdown.isSuccess}
-                  error={breakdown.error}
-                  range={rangeLabel}
+                  range={range}
+                  rangeLabel={rangeLabel}
                   onSaved={() => client.invalidateQueries({ queryKey: sitesKey })}
                 />
               ) : (

@@ -1,6 +1,7 @@
 import { hashKey, queryOptions, skipToken } from "@tanstack/react-query"
 import {
   type Range,
+  readBreakdowns,
   readDashboard,
   readOverview,
   retryDashboardRead,
@@ -10,10 +11,11 @@ import {
 import { rollingReportRefreshMs } from "./range.ts"
 
 export const sitesKey = ["bucketstream", "sites"] as const
+type BreakdownReport = Awaited<ReturnType<typeof readBreakdowns>>
 type OverviewReport = Awaited<ReturnType<typeof readOverview>>
 type DashboardReport = Awaited<ReturnType<typeof readDashboard>>
 
-export function reportCacheOptions(range: Range) {
+function reportCacheOptions(range: Range) {
   const daily = range.interval === "day"
   return {
     staleTime: 30_000,
@@ -80,6 +82,25 @@ export function dashboardQueryOptions(site: Site | undefined, range: Range, host
       ? ({ signal, client }) =>
           readDashboard(site.id, range, host, client.getQueryState(queryKey)?.isInvalidated, signal)
       : skipToken,
+    ...reportCacheOptions(range),
+  })
+}
+
+// Keep visitor-ranked page suggestions alongside the most viewed pages. Events
+// only have counts and can share one result between goals and the funnel editor.
+export function settingsQueryOptions(
+  site: Site,
+  range: Range,
+  section: "events" | "pages",
+  enabled: boolean,
+) {
+  const measure = section === "events" ? "count" : "visitors"
+  const goals = section === "events" ? site.goals : undefined
+  return queryOptions({
+    queryKey: ["bucketstream", "breakdowns", site.id, range, section, measure, goals],
+    queryFn: ({ signal }) => readBreakdowns(site.id, range, { section, measure, signal }),
+    select: (report: BreakdownReport) => report.data.sections[section],
+    enabled,
     ...reportCacheOptions(range),
   })
 }

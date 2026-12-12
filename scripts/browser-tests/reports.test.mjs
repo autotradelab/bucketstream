@@ -215,3 +215,41 @@ test("a gateway sign-in redirect clears the previously visible dashboard", async
   assert.equal(await breakdowns.count(), 0)
   assert.equal(await page.getByRole("button", { name: "Refresh", exact: true }).count(), 0)
 })
+
+test("site aliases reuse a cached report only after host validation", async () => {
+  const url = new URL("/api/v1/sites/one.test/stats?from=2026-01-01&to=2026-01-02", dashboard)
+  const first = await fetch(url)
+  assert.equal(first.status, 200)
+  const stats = await first.json()
+  for (const host of ["one.test", "www.one.test"]) {
+    url.searchParams.set("host", host)
+    const alias = await fetch(url)
+    assert.equal(alias.headers.get("X-Bucketstream-Report-Cache"), "HIT")
+    assert.deepEqual(await alias.json(), stats)
+  }
+  url.searchParams.set("host", "two.test")
+  const rejected = await fetch(url)
+  assert.equal(rejected.status, 404)
+  assert.equal((await rejected.json()).code, "UNKNOWN_SITE")
+})
+
+test("settings request only the suggestions used by the active editor", async t => {
+  const page = await openPage(t)
+  const requests = []
+  page.on("request", request => {
+    const { pathname, searchParams } = new URL(request.url())
+    if (pathname.endsWith("/dashboard")) requests.push("dashboard")
+    if (pathname.endsWith("/breakdowns")) {
+      requests.push(["section", "measure", "include_funnels"].map(key => searchParams.get(key)))
+    }
+  })
+  await page.goto(`${dashboard}/?site=one.test&range=24h&settings=funnels`)
+  const add = page.getByRole("button", { name: "Add funnel" })
+  await add.waitFor()
+  assert.deepEqual(requests, [])
+  const events = page.waitForResponse("**/breakdowns?*section=events*")
+  const pages = page.waitForResponse("**/breakdowns?*section=pages*")
+  await add.click()
+  for (const response of await Promise.all([events, pages])) assert.equal(response.status(), 200)
+  assert.deepEqual(requests.sort(), [["events", "count", "false"], ["pages", "visitors", "false"]])
+})

@@ -4,18 +4,19 @@ import { HStack, VStack } from "@astryxdesign/core/Layout"
 import { Selector } from "@astryxdesign/core/Selector"
 import { Text } from "@astryxdesign/core/Text"
 import { TextInput } from "@astryxdesign/core/TextInput"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import {
-  type BreakdownRow,
   type Breakdowns,
   errorMessage,
   type Funnel,
   type FunnelStep,
+  type Range,
   type Site,
   setFunnel,
 } from "../lib/api"
 import { number } from "../lib/range"
+import { settingsQueryOptions } from "../lib/report-queries"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 
 const emptyStep = (): FunnelStep => ({ kind: "page", value: "" })
@@ -25,17 +26,18 @@ const label = (step: FunnelStep) => `${step.kind === "page" ? "Page" : "Event"} 
 export function FunnelSettings({
   site,
   admin,
-  pages,
-  events,
+  range,
   onSaved,
 }: {
   site: Site
   admin: boolean
-  pages?: BreakdownRow[]
-  events?: BreakdownRow[]
+  range: Range
   onSaved: () => Promise<void>
 }) {
   const [editing, setEditing] = useState<Funnel | "new" | null>(null)
+  const suggest = admin && editing !== null
+  const pages = useQuery(settingsQueryOptions(site, range, "pages", suggest))
+  const events = useQuery(settingsQueryOptions(site, range, "events", suggest))
   const [name, setName] = useState("")
   const nextId = useRef(0)
   const draftStep = (step: FunnelStep) => ({ ...step, id: ++nextId.current })
@@ -184,13 +186,13 @@ export function FunnelSettings({
                 </fieldset>
               ))}
               <datalist id="funnel-pages">
-                {pages?.map((p) => (
+                {pages.data?.map((p) => (
                   <option key={p.label} value={p.label} />
                 ))}
               </datalist>
               <datalist id="funnel-events">
                 {Array.from(
-                  new Set([...(site.goals ?? []), ...(events ?? []).map((e) => e.label)]),
+                  new Set([...(site.goals ?? []), ...(events.data ?? []).map((e) => e.label)]),
                 ).map((value) => (
                   <option key={value} value={value} />
                 ))}
