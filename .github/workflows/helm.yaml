@@ -30,9 +30,11 @@ jobs:
 
           if yaml_after("The complete PoC below") != Path("compose.hetzner.yaml").read_text():
               raise SystemExit("Sync the inline Hetzner PoC with compose.hetzner.yaml")
-          Path("/tmp/readme-helm-values.yaml").write_text(yaml_after("Save the following as `values-hetzner.yaml`"))
+          for backend in ("aws", "hetzner"):
+              Path(f"/tmp/readme-helm-{backend}.yaml").write_text(yaml_after(f"Save the following as `values-{backend}.yaml`"))
           PYTHON
-          helm template bucketstream charts/bucketstream -f /tmp/readme-helm-values.yaml > /dev/null
+          helm template bucketstream charts/bucketstream -f /tmp/readme-helm-aws.yaml > /dev/null
+          helm template bucketstream charts/bucketstream -f /tmp/readme-helm-hetzner.yaml > /dev/null
       - run: bash scripts/check-helm.sh
       - run: helm package charts/bucketstream --destination /tmp/chart
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

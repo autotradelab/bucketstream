@@ -23,7 +23,7 @@
   <a href="#dashboard">Dashboard</a> ·
   <a href="docs/tracking.md">Tracking</a> ·
   <a href="#performance">Benchmarks</a> ·
-  <a href="#quickstart-with-hetzner-object-storage">Deploy</a> ·
+  <a href="#helm-quickstart-with-aws-s3">Deploy</a> ·
   <a href="#documentation">Docs</a>
 </p>
 
@@ -133,6 +133,48 @@ sequenceDiagram
 After each nonempty archive batch, Bucketstream saves a copy of the DuckLake catalog to S3. A fresh server restores this checkpoint to find the Parquet files it should query.
 
 DuckDB combines hourly summaries with raw events for partial hours and pending SQLite rows. Bucketstream caches completed reports for 30 seconds. [Architecture](docs/architecture.md) · [Commit and upload timings](benchmark/README.md#local-commit-and-upload-timings)
+
+## Helm quickstart with AWS S3
+
+Run Bucketstream on Kubernetes 1.32 or later with Helm, Traefik, and a private AWS S3 bucket. Traefik serves `/api/event` and `/tracker.js` over HTTPS. The dashboard and site administration stay inside the cluster.
+
+1. Create the `bucketstream` namespace. In it, provision a `bucketstream-s3` Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, and a `bucketstream-collector-tls` Secret with a certificate for your tracking hostname. Point that hostname's DNS at Traefik. [S3 permissions and image pull credentials](charts/bucketstream/README.md#prepare) · [Traefik TLS setup](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/ingress/#enabling-tls-via-annotations)
+2. Save the following as `values-aws.yaml`. Replace the image tag with a published version, set your bucket name in both S3 URIs, and replace `track.autotradelab.example` with your tracking hostname. If your bucket is outside `eu-central-1`, update both the region and the endpoint.
+
+```yaml
+image:
+  tag: "REPLACE_WITH_PUBLISHED_VERSION"
+s3:
+  endpoint: https://s3.eu-central-1.amazonaws.com
+  region: eu-central-1
+  archiveUri: s3://your-analytics-bucket/events/
+  sitesUri: s3://your-analytics-bucket/config/sites.json
+  existingSecret: bucketstream-s3
+siteAdmin: true
+collector:
+  publicUrl: https://track.autotradelab.example
+  ingress:
+    enabled: true
+    className: traefik
+    host: track.autotradelab.example
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+    tls:
+      - secretName: bucketstream-collector-tls
+        hosts: [track.autotradelab.example]
+```
+
+From the repository root, install the chart and open a local tunnel to the dashboard.
+
+```sh
+helm upgrade --install bucketstream ./charts/bucketstream -n bucketstream -f values-aws.yaml
+
+# Once the pod is ready, forward the private dashboard to http://127.0.0.1:8081/.
+kubectl -n bucketstream port-forward svc/bucketstream-bucketstream-dashboard 8081:80
+```
+
+Open the [local dashboard](http://127.0.0.1:8081/), select **Add website**, and copy the generated tracking snippet into your site. Restrict dashboard access to trusted operators who can manage sites. [Helm deployment guide](charts/bucketstream/README.md)
 
 ## Quickstart with Hetzner Object Storage
 
@@ -338,7 +380,7 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 | Task | Guides |
 | --- | --- |
 | Track your site | [Browser tracker](docs/tracking.md#install-the-browser-tracker) · [Goals](docs/tracking.md#set-up-a-custom-event-goal) · [Funnels](docs/tracking.md#build-a-session-funnel) · [API](docs/tracking.md#api) |
-| Deploy Bucketstream | [AWS S3](docs/deployment.md#host-with-aws-s3) · [Hetzner](#quickstart-with-hetzner-object-storage) · [Helm chart](charts/bucketstream/README.md) |
+| Deploy Bucketstream | [Helm with AWS S3](#helm-quickstart-with-aws-s3) · [Compose with AWS S3](docs/deployment.md#host-with-aws-s3) · [Hetzner](#quickstart-with-hetzner-object-storage) · [Helm chart](charts/bucketstream/README.md) |
 | Operate the service | [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Environment variables](#environment-variables) · [Metrics](docs/deployment.md#operational-metrics) |
 | Explore the code | [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Benchmarks](benchmark/README.md) |
 
