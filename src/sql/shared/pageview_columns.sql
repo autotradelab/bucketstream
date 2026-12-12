@@ -1,5 +1,5 @@
 decoded_pageviews AS NOT MATERIALIZED (
-    SELECT seq, site, host, day, {input_paths}, visitor, typed_attributes, CASE WHEN typed_attributes IS NULL THEN json_extract_string(details, [
+    SELECT seq, site, host, bucket, {input_paths}, visitor, typed_attributes, CASE WHEN typed_attributes IS NULL THEN json_extract_string(details, [
         '$.session_id', '$.channel', '$.source', '$.campaign',
         '$.country', '$.region', '$.city', '$.browser', '$.operating_system', '$.device',
         '$.campaign_source', '$.campaign_medium', '$.campaign_content', '$.campaign_term',
@@ -7,8 +7,8 @@ decoded_pageviews AS NOT MATERIALIZED (
     ]) END AS meta
     FROM {source} WHERE {{is_pageview}} {guard}
 ), pageviews AS MATERIALIZED (
-    SELECT seq, site, host, day, {output_paths},
-           coalesce(typed_attributes.session_id, meta[1]) AS session_id,
+    SELECT seq, site, host, bucket, {output_paths},
+           coalesce(typed_attributes.session_id, meta[1]::UBIGINT) AS session_id,
            visitor AS visitor_id,
            coalesce(typed_attributes.channel, meta[2]) AS channel,
            coalesce(typed_attributes.source, meta[3]) AS source,

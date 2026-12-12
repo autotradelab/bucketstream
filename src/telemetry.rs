@@ -18,7 +18,7 @@ use crate::{
 #[derive(Default, Deserialize)]
 pub struct Input {
     referrer: Option<String>,
-    session_id: Option<Uuid>,
+    session_id: Option<u64>,
     visitor_id: Option<Uuid>,
     #[serde(default)]
     campaign: Campaign,
@@ -42,16 +42,9 @@ struct Location {
     city: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum SessionId {
-    Numeric(u64),
-    Legacy(Uuid),
-}
-
 #[derive(Serialize)]
 pub struct Details {
-    pub session_id: Option<SessionId>,
+    pub session_id: Option<u64>,
     pub visitor_id: Option<Uuid>,
     #[serde(flatten)]
     pub acquisition: Acquisition,
@@ -197,7 +190,7 @@ impl Collector {
         let (country, region, city) = self.location(request, &input.location);
 
         Details {
-            session_id: input.session_id.map(SessionId::Legacy),
+            session_id: input.session_id,
             visitor_id: input.visitor_id,
             acquisition: Acquisition {
                 channel: channel.map(str::to_owned),
@@ -307,6 +300,18 @@ fn client(parser: &Parser, agent: Option<&str>) -> Client {
 mod tests {
     use super::*;
     use actix_web::test::TestRequest;
+
+    #[test]
+    fn sessions_require_unsigned_integer_ids() {
+        let input: Input = serde_json::from_str(r#"{"session_id":18446744073709551615}"#).unwrap();
+        assert_eq!(input.session_id, Some(u64::MAX));
+        for invalid in [
+            r#"{"session_id":-1}"#,
+            r#"{"session_id":"00112233-4455-6677-8899-aabbccddeeff"}"#,
+        ] {
+            assert!(serde_json::from_str::<Input>(invalid).is_err());
+        }
+    }
 
     #[test]
     fn retains_referrer_host_independently_of_source_and_utm() {

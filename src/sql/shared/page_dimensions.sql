@@ -1,8 +1,8 @@
 page_dimensions AS (
-    SELECT seq, site, host, day, attribute[1] AS dimension, attribute[2] AS label,
+    SELECT seq, site, host, bucket, attribute[1] AS dimension, attribute[2] AS label,
            attribute[3] AS country, visitor_id AS visitor
     FROM (
-        SELECT seq, site, host, day, visitor_id, unnest(list_filter(list_zip(
+        SELECT seq, site, host, bucket, visitor_id, unnest(list_filter(list_zip(
             ['pages','channels','sources','campaigns','countries','regions','cities',
              'browsers','operating_systems','devices','campaign_sources','campaign_media',
              'campaign_content','campaign_terms','referrers','_referrer_coverage'],

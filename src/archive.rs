@@ -13,8 +13,7 @@ use tokio::sync::oneshot;
 use crate::{
     catalog_checkpoint::CatalogCheckpoint,
     config::{
-        ARCHIVE_BATCH_SIZE, ArchiveConfig, COMPACTION_TARGET_FILE_SIZE, DUCKDB_EXTENSIONS_DIR,
-        DUCKLAKE_CATALOG_FILE, MAX_COMPACTION_FILES, UTC_DAY_SECONDS,
+        ArchiveConfig, ArchiveTuning, DUCKDB_EXTENSIONS_DIR, DUCKLAKE_CATALOG_FILE, UTC_DAY_SECONDS,
     },
     model::{Sequence, UnixSecond},
     reporting::metric_sql,
@@ -34,6 +33,7 @@ impl Archive {
         Ok(Self {
             data_dir: PathBuf::new(),
             config: ArchiveConfig {
+                tuning: ArchiveTuning::for_test(),
                 data_path: url::Url::parse("s3://test/events/")?,
                 endpoint: url::Url::parse("http://localhost:9000")?,
                 url_style: "path",
@@ -93,6 +93,8 @@ pub fn start(
             let _process_lock = process_lock;
             let mut lake = None;
             let mut last_compaction = Instant::now();
+            let mut catching_up = false;
+            let tuning = writer.config.tuning;
             let mut next_flush =
                 Instant::now() + first_drain_delay(&spool_path, writer.config.interval);
             let mut retention = DailyTask::new();
@@ -113,7 +115,7 @@ pub fn start(
                     let result = crate::metrics::operation("archive_drain", || -> Result<()> {
                         let local = spool::open(&spool_path)?;
                         let lake = open_writer(&writer, &mut lake)?;
-                        drain_pending(&local, lake, &mut checkpoint)?;
+                        drain_pending(&local, lake, &mut checkpoint, tuning.batch_size)?;
                         Ok(())
                     });
                     if let Err(error) = result {
@@ -178,16 +180,14 @@ pub fn start(
                     }
                 }
                 if let Some(connection) = &lake
-                    && writer
-                        .config
-                        .compaction_interval
-                        .is_some_and(|interval| last_compaction.elapsed() >= interval)
+                    && writer.config.compaction_interval.is_some_and(|interval| {
+                        last_compaction.elapsed() >= compaction_delay(interval, catching_up)
+                    })
                 {
                     check_shutdown!();
-                    last_compaction = Instant::now();
                     if let Err(error) =
                         crate::metrics::operation("archive_compact", || -> Result<()> {
-                            compact(connection)?;
+                            catching_up = compact(connection, tuning)?;
                             if let Some(checkpoint) = &mut checkpoint {
                                 checkpoint.sync(connection, watermark(connection)?)?;
                             }
@@ -195,8 +195,10 @@ pub fn start(
                         })
                     {
                         eprintln!("archive compaction will retry: {error:#}");
+                        catching_up = false;
                         lake = None;
                     }
+                    last_compaction = Instant::now();
                 }
             };
             let result = crate::metrics::operation("archive_drain", || -> Result<()> {
@@ -208,7 +210,12 @@ pub fn start(
                     local
                         .query_row("SELECT EXISTS(SELECT 1 FROM pending)", [], |row| row.get(0))?;
                 if pending {
-                    drain_pending(&local, open_writer(&writer, &mut lake)?, &mut checkpoint)?;
+                    drain_pending(
+                        &local,
+                        open_writer(&writer, &mut lake)?,
+                        &mut checkpoint,
+                        tuning.batch_size,
+                    )?;
                 }
                 Ok(())
             });
@@ -296,6 +303,7 @@ fn drain_pending(
     local: &rusqlite::Connection,
     lake: &mut Connection,
     checkpoint: &mut Option<CatalogCheckpoint>,
+    batch_size: u32,
 ) -> Result<()> {
     // Finish publishing a previously committed batch before discarding its retry copy.
     let archived = watermark(lake)?;
@@ -309,7 +317,7 @@ fn drain_pending(
     let through = spool::accepted_sequence(local)?;
     let mut cursor = archived;
     while cursor < through {
-        let events = spool::batch(local, ARCHIVE_BATCH_SIZE, through)?;
+        let events = spool::batch(local, i64::from(batch_size), through)?;
         let Some(&(last, _)) = events.last() else {
             break;
         };
@@ -349,6 +357,39 @@ pub fn retention(connection: &Connection) -> duckdb::Result<Retention> {
     )
 }
 
+#[cfg(test)]
+pub(crate) fn create_test_events(db: &Connection) -> Result<()> {
+    // In-memory fixtures use the production columns without DuckLake options.
+    let (schema, _) = include_str!("sql/schema/events.sql")
+        .split_once(" WITH (")
+        .unwrap();
+    db.execute_batch(schema)?;
+    Ok(())
+}
+
+fn initialize_events(db: &mut Connection) -> Result<()> {
+    // The partition key identifies this format. Never mutate an incompatible archive.
+    let (exists, current): (bool, bool) = db.query_row(
+        "SELECT count(*) > 0, count(*) FILTER (WHERE column_name = 'received_day' AND data_type = 'DATE') > 0
+         FROM information_schema.columns
+         WHERE table_catalog = 'archive' AND table_schema = 'main' AND table_name = 'events'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if exists {
+        ensure!(
+            current,
+            "incompatible archive format, use a fresh data directory and S3 prefix"
+        );
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    tx.execute_batch(include_str!("sql/schema/events.sql"))
+        .context("initialize partitioned archive events")?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Connection> {
     let mut db = Connection::open_in_memory()?;
     let extension_dir = data_dir.join(DUCKDB_EXTENSIONS_DIR);
@@ -374,9 +415,15 @@ pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Con
     // allocations outside its buffer manager and for the rest of the process.
     let spill_dir = data_dir.join("duckdb-temp");
     let spill_dir = sql_string(spill_dir.to_str().context("spill path must be UTF-8")?);
+    let ArchiveTuning {
+        threads,
+        memory_mib,
+        ..
+    } = config.tuning;
+    crate::disk_cache::configure(&db)?;
     db.execute_batch(&format!(
-        "SET memory_limit = '768 MiB';
-         SET threads = 2;
+        "SET memory_limit = '{memory_mib} MiB';
+         SET threads = {threads};
          SET temp_directory = {spill_dir};
          SET max_temp_directory_size = '4 GiB';
          SET extension_directory = {extension_dir};
@@ -390,29 +437,29 @@ pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Con
              TYPE s3, PROVIDER credential_chain, REFRESH auto,
              ENDPOINT {endpoint}, URL_STYLE {url_style}, USE_SSL {ssl}
          );
-         ATTACH {catalog_path} AS archive (DATA_PATH {data_path});
-         CREATE TABLE IF NOT EXISTS archive.events (
-             seq BIGINT NOT NULL, event_id UUID NOT NULL, site VARCHAR NOT NULL,
-             host VARCHAR NOT NULL, name VARCHAR NOT NULL, path VARCHAR NOT NULL,
-             received_second BIGINT NOT NULL, details VARCHAR, visitor_id UUID
-         ) WITH (data_inlining_row_limit = 0);
-         ALTER TABLE archive.events ADD COLUMN IF NOT EXISTS details VARCHAR;
-         ALTER TABLE archive.events ADD COLUMN IF NOT EXISTS visitor_id UUID;
-         CREATE TABLE IF NOT EXISTS archive.ingest_commits (
+         ATTACH {catalog_path} AS archive (DATA_PATH {data_path});"
+    ))
+    .context("attach DuckLake archive")?;
+    initialize_archive(&mut db)?;
+    Ok(db)
+}
+
+fn initialize_archive(db: &mut Connection) -> Result<()> {
+    initialize_events(db)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS archive.ingest_commits (
              last_seq BIGINT NOT NULL
          ) WITH (data_inlining_row_limit = 10);
          CREATE TABLE stage (
              seq BIGINT, event_id VARCHAR, site VARCHAR, host VARCHAR, name VARCHAR,
              path VARCHAR, received_second BIGINT, details VARCHAR
-         );"
-    ))
+         );",
+    )
     .context("initialize the DuckLake archive")?;
-    db.execute_batch(include_str!("sql/schema/event_columns.sql"))
-        .context("initialize typed event columns")?;
     db.execute_batch(include_str!("sql/schema/retention_schema.sql"))
         .context("initialize archive retention tables")?;
     db.execute_batch(include_str!("sql/schema/recent_summary_schema.sql"))
-        .context("initialize recent daily archive summaries")?;
+        .context("initialize hourly archive summaries")?;
     db.execute_batch(include_str!("sql/schema/recent_breakdown_schema.sql"))
         .context("initialize recent breakdown summaries")?;
     let compression_configured: bool = db.query_row(
@@ -429,86 +476,11 @@ pub fn connect(data_dir: &std::path::Path, config: &ArchiveConfig) -> Result<Con
         .context("configure session-summary compression")?;
     }
     db.execute_batch(include_str!("sql/schema/recent_page_prefix_schema.sql"))
-        .context("initialize daily page prefixes")?;
-    db.execute_batch(include_str!("sql/schema/recent_report_scope_schema.sql"))
-        .context("initialize daily report counts")?;
+        .context("initialize hourly page prefixes")?;
     db.execute_batch(include_str!(
         "sql/schema/recent_prefix_shortlist_schema.sql"
     ))
-    .context("initialize daily page prefix shortlist")?;
-    reconcile_summary_coverage(&mut db).context("verify archive summary coverage")?;
-    Ok(db)
-}
-
-fn reconcile_summary_coverage(lake: &mut Connection) -> Result<()> {
-    let tx = lake.transaction()?;
-    let summarized_through: Option<i64> = tx.query_row(
-        "SELECT max(last_seq) FROM archive.recent_summary_progress",
-        [],
-        |row| row.get(0),
-    )?;
-    let archived = watermark(&tx)?.0;
-    let visitors_through: Option<i64> = tx.query_row(
-        "SELECT max(last_seq) FROM archive.recent_visitor_progress",
-        [],
-        |row| row.get(0),
-    )?;
-    if summarized_through != Some(archived) {
-        // An older writer may have committed raw events without updating summaries.
-        // Discard derived fragments so reports use the raw archive until new batches arrive.
-        tx.execute_batch(
-            "DELETE FROM archive.recent_daily_state;
-             DELETE FROM archive.recent_breakdown_state;
-             DELETE FROM archive.recent_session_state;
-             DELETE FROM archive.recent_daily_counts;
-             DELETE FROM archive.recent_daily_breakdowns;
-             DELETE FROM archive.recent_session_metrics;
-             DELETE FROM archive.recent_session_pages;
-             DELETE FROM archive.recent_summary_progress;",
-        )?;
-    }
-    if summarized_through != Some(archived) || visitors_through != Some(archived) {
-        // Older writers can advance the shared summary progress without writing visitor rows.
-        tx.execute_batch(
-            "DELETE FROM archive.recent_visitor_state;
-             DELETE FROM archive.recent_daily_visitors;
-             DELETE FROM archive.recent_visitor_progress;",
-        )?;
-    }
-    let prefixes_through: Option<i64> = tx.query_row(
-        "SELECT max(last_seq) FROM archive.recent_page_prefix_progress",
-        [],
-        |row| row.get(0),
-    )?;
-    if prefixes_through != Some(archived) {
-        tx.execute_batch(
-            "DELETE FROM archive.recent_daily_page_prefixes;
-             DELETE FROM archive.recent_page_prefix_progress;",
-        )?;
-    }
-    let report_counts_through: Option<i64> = tx.query_row(
-        "SELECT max(last_seq) FROM archive.recent_report_scope_progress",
-        [],
-        |row| row.get(0),
-    )?;
-    if report_counts_through != Some(archived) {
-        tx.execute_batch(
-            "DELETE FROM archive.recent_daily_report_counts;
-             DELETE FROM archive.recent_report_scope_progress;",
-        )?;
-    }
-    let shortlist_through: Option<i64> = tx.query_row(
-        "SELECT max(last_seq) FROM archive.recent_prefix_shortlist_progress",
-        [],
-        |row| row.get(0),
-    )?;
-    if shortlist_through != Some(archived) {
-        tx.execute_batch(
-            "DELETE FROM archive.recent_daily_prefix_shortlist;
-             DELETE FROM archive.recent_prefix_shortlist_progress;",
-        )?;
-    }
-    tx.commit()?;
+    .context("initialize hourly page prefix shortlist")?;
     Ok(())
 }
 
@@ -538,26 +510,22 @@ fn flush_batch(
     }
 
     let tx = lake.transaction()?;
-    // Only canonicalize losslessly. Historical strings retain their original distinct identity.
-    let count = tx.execute(include_str!("sql/ingest/archive_events.sql"), [])?;
+    // Decode the SQLite payload once for the archive and all projections.
+    tx.execute_batch(include_str!("sql/ingest/archive_events.sql"))?;
+    let count = tx.execute("INSERT INTO archive.events BY NAME SELECT * FROM batch", [])?;
     ensure!(
         count == events.len(),
         "archive wrote {count} of {} events",
         events.len()
     );
     tx.execute(
-        "INSERT INTO archive.recent_daily_state
-         SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_daily_state)",
+        "INSERT INTO archive.recent_hourly_state
+         SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_hourly_state)",
         [],
     )?;
     tx.execute(
         &metric_sql(include_str!("sql/summaries/recent_summary.sql")),
         [last.0],
-    )?;
-    tx.execute(
-        "INSERT INTO archive.recent_breakdown_state
-         SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_breakdown_state)",
-        [],
     )?;
     tx.execute(
         &crate::reporting::sql::summary_counts(
@@ -567,43 +535,23 @@ fn flush_batch(
         [last.0],
     )?;
     tx.execute(
-        "INSERT INTO archive.recent_session_state
-         SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_session_state)",
-        [],
-    )?;
-    tx.execute(
         &metric_sql(include_str!("sql/summaries/recent_session_metrics.sql")),
         [last.0],
     )?;
     tx.execute(
-        "INSERT INTO archive.recent_visitor_state
-         SELECT min(seq) FROM stage HAVING NOT EXISTS (SELECT 1 FROM archive.recent_visitor_state)",
-        [],
-    )?;
-    tx.execute(
-        include_str!("sql/summaries/recent_daily_visitors.sql"),
+        include_str!("sql/summaries/recent_hourly_visitors.sql"),
         [last.0],
     )?;
-    tx.execute("DELETE FROM archive.recent_visitor_progress", [])?;
-    tx.execute(
-        "INSERT INTO archive.recent_visitor_progress VALUES (?)",
-        [last.0],
-    )?;
+    crate::sketch::write(&tx, last.0)?;
     tx.execute(
         &metric_sql(include_str!("sql/summaries/recent_session_pages.sql")),
         [last.0],
     )?;
-    tx.execute("DELETE FROM archive.recent_summary_progress", [])?;
-    tx.execute(
-        "INSERT INTO archive.recent_summary_progress VALUES (?)",
-        [last.0],
-    )?;
     tx.execute_batch(
         "CREATE OR REPLACE TEMP VIEW page_prefix_events AS
-         SELECT seq, site, host, received_second // 86400 * 86400 AS day, path, name,
-                json_extract_string(details, '$.visitor_id') AS visitor,
-                json_extract_string(details, '$.session_id') AS session_id
-         FROM stage;",
+         SELECT seq, site, host, received_second // 3600 * 3600 AS bucket, path, name,
+                visitor_id AS visitor, session_id
+         FROM batch;",
     )?;
     tx.execute(
         &metric_sql(concat!(
@@ -614,47 +562,8 @@ fn flush_batch(
     )?;
     tx.execute_batch(include_str!("sql/summaries/store_page_prefixes.sql"))?;
     tx.execute_batch(include_str!("sql/summaries/recent_prefix_shortlist.sql"))?;
-    tx.execute_batch("DROP TABLE page_prefix_batch;")?;
-    tx.execute(
-        "UPDATE archive.recent_prefix_shortlist_progress SET last_seq = ?",
-        [last.0],
-    )?;
-    tx.execute(
-        "INSERT INTO archive.recent_prefix_shortlist_progress
-         SELECT min(seq), ? FROM stage
-         HAVING NOT EXISTS (SELECT 1 FROM archive.recent_prefix_shortlist_progress)",
-        [last.0],
-    )?;
-    tx.execute(
-        "UPDATE archive.recent_page_prefix_progress SET last_seq = ?",
-        [last.0],
-    )?;
-    tx.execute(
-        "INSERT INTO archive.recent_page_prefix_progress
-         SELECT min(seq), ? FROM stage
-         HAVING NOT EXISTS (SELECT 1 FROM archive.recent_page_prefix_progress)",
-        [last.0],
-    )?;
     tx.execute_batch(
-        "CREATE OR REPLACE TEMP VIEW report_scope_events AS
-         SELECT seq, site, host, received_second // 86400 * 86400 AS day, name,
-                true AS has_details,
-                json_extract_string(details, '$.referrer_host_recorded') = 'true' AS referrer_recorded
-         FROM stage;",
-    )?;
-    tx.execute(
-        include_str!("sql/summaries/recent_report_scope.sql"),
-        [last.0],
-    )?;
-    tx.execute(
-        "UPDATE archive.recent_report_scope_progress SET last_seq = ?",
-        [last.0],
-    )?;
-    tx.execute(
-        "INSERT INTO archive.recent_report_scope_progress
-         SELECT min(seq), ? FROM stage
-         HAVING NOT EXISTS (SELECT 1 FROM archive.recent_report_scope_progress)",
-        [last.0],
+        "DROP TABLE page_prefix_batch; DROP VIEW page_prefix_events; DROP TABLE batch;",
     )?;
     tx.execute("INSERT INTO archive.ingest_commits VALUES (?)", [last.0])?;
     tx.commit()?;
@@ -671,37 +580,57 @@ fn flush_batch(
     Ok(())
 }
 
-fn compact(lake: &Connection) -> Result<()> {
+// Keep retention and file maintenance aligned when adding a summary.
+const HOURLY_TABLES: &[(&str, &str)] = &[
+    ("visitor_sketches", "hour_start"),
+    ("recent_hourly_counts", "hour_start"),
+    ("recent_hourly_breakdowns", "bucket"),
+    ("recent_session_pages", "bucket"),
+    ("recent_session_metrics", "hour_start"),
+    ("recent_hourly_visitors", "hour_start"),
+    ("recent_hourly_page_prefixes", "bucket"),
+    ("recent_hourly_prefix_shortlist", "bucket"),
+];
+
+fn archive_tables() -> impl Iterator<Item = &'static str> {
+    std::iter::once("events").chain(HOURLY_TABLES.iter().map(|&(table, _)| table))
+}
+
+fn compaction_delay(interval: Duration, catching_up: bool) -> Duration {
+    if catching_up {
+        (interval / 4).max(Duration::from_secs(1))
+    } else {
+        interval
+    }
+}
+
+// A saturated pass may leave more small files. Shorten the next delay while
+// still returning control to ingestion and shutdown between bounded passes.
+fn compact(lake: &Connection, tuning: ArchiveTuning) -> Result<bool> {
     let started = Instant::now();
+    let ArchiveTuning {
+        target_mib,
+        max_files,
+        ..
+    } = tuning;
     lake.execute_batch(&format!(
-        "SET ducklake_target_file_size = {}",
-        sql_string(COMPACTION_TARGET_FILE_SIZE),
+        "SET ducklake_target_file_size = '{target_mib} MiB'"
     ))?;
-    let result = [
-        "events",
-        "recent_daily_counts",
-        "recent_daily_breakdowns",
-        "recent_session_pages",
-        "recent_session_metrics",
-        "recent_daily_visitors",
-        "recent_daily_page_prefixes",
-        "recent_daily_report_counts",
-        "recent_daily_prefix_shortlist",
-    ]
-    .into_iter()
-    .try_for_each(|table| {
+    let mut saturated = false;
+    let result = archive_tables().try_for_each(|table| {
         let (processed, created): (i64, i64) = lake
             .query_row(
                 &format!(
                     "SELECT coalesce(sum(files_processed), 0)::BIGINT,
                         coalesce(sum(files_created), 0)::BIGINT
                  FROM ducklake_merge_adjacent_files('archive', '{table}',
-                     max_compacted_files => {MAX_COMPACTION_FILES})"
+                     max_compacted_files => {max_files})"
                 ),
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .with_context(|| format!("compact archived {table} files"))?;
+        saturated |= processed >= i64::from(max_files);
         if processed > 0 {
             println!(
                 "compacted {processed} {table} files into {created} in {:.2}s",
@@ -713,7 +642,7 @@ fn compact(lake: &Connection) -> Result<()> {
     let reset = lake.execute_batch("RESET ducklake_target_file_size");
     result?;
     reset?;
-    Ok(())
+    Ok(saturated)
 }
 
 fn retain_day(
@@ -760,9 +689,7 @@ fn retain_day(
         tx.execute(
             "INSERT INTO archive.daily_visits
              SELECT $1, site, host, count(*),
-                    count(DISTINCT coalesce(visitor_id::VARCHAR, legacy_visitor_id, json_extract_string(details, '$.visitor_id'))),
-                    count(DISTINCT CASE WHEN typed_event THEN coalesce(session_id::VARCHAR, legacy_session_id)
-                                    ELSE json_extract_string(details, '$.session_id') END)
+                    count(DISTINCT visitor_id), count(DISTINCT session_id)
              FROM archive.events
              WHERE received_second >= $1 AND received_second < $2
              GROUP BY site, host",
@@ -777,38 +704,13 @@ fn retain_day(
             [day, end],
         )
         .context("delete rolled-up archive events")?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_counts WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_breakdowns WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_session_pages WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_session_metrics WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_visitors WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_page_prefixes WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_report_counts WHERE day = ?",
-        [day],
-    )?;
-    tx.execute(
-        "DELETE FROM archive.recent_daily_prefix_shortlist WHERE day = ?",
-        [day],
-    )?;
+    for (table, time) in HOURLY_TABLES {
+        tx.execute(
+            &format!("DELETE FROM archive.{table} WHERE {time} >= ? AND {time} < ?"),
+            [day, end],
+        )
+        .with_context(|| format!("delete hourly summaries from {table}"))?;
+    }
     tx.execute("DELETE FROM archive.retention_state", [])?;
     tx.execute(
         "INSERT INTO archive.retention_state VALUES (?, ?)",
@@ -834,32 +736,17 @@ fn clean_retention_files(
     lake: &Connection,
     checkpoint: Option<&mut CatalogCheckpoint>,
 ) -> Result<()> {
+    for table in archive_tables().chain(["daily_counts", "daily_visits"]) {
+        lake.execute_batch(&format!(
+            "CALL ducklake_rewrite_data_files('archive', '{table}',
+                delete_threshold => 0, max_compacted_files => 4);"
+        ))
+        .with_context(|| format!("rewrite deleted rows in {table}"))?;
+    }
     lake.execute_batch(
-        "CALL ducklake_rewrite_data_files('archive', 'events',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'daily_counts',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'daily_visits',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_counts',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_breakdowns',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_session_pages',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_session_metrics',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_visitors',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_page_prefixes',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_report_counts',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_rewrite_data_files('archive', 'recent_daily_prefix_shortlist',
-             delete_threshold => 0, max_compacted_files => 4);
-         CALL ducklake_expire_snapshots('archive', older_than => now() - INTERVAL '7 days');",
+        "CALL ducklake_expire_snapshots('archive', older_than => now() - INTERVAL '7 days');",
     )
-    .context("rewrite DuckLake files and expire snapshots")?;
+    .context("expire DuckLake snapshots")?;
     if let Some(checkpoint) = checkpoint {
         // The checkpoint must stop referencing obsolete files before they can be deleted.
         checkpoint.sync_before_cleanup(lake, watermark(lake)?)?;
@@ -952,6 +839,100 @@ mod tests {
     }
 
     #[test]
+    fn compaction_accelerates_only_after_full_passes() {
+        let baseline = Duration::from_secs(900);
+        assert_eq!(compaction_delay(baseline, false), baseline);
+        assert_eq!(compaction_delay(baseline, true), Duration::from_secs(225));
+        assert_eq!(
+            compaction_delay(Duration::from_secs(1), true),
+            Duration::from_secs(1)
+        );
+    }
+
+    #[test]
+    fn incompatible_archive_is_rejected_without_alteration() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "ATTACH ':memory:' AS archive; CREATE TABLE archive.events (details VARCHAR)",
+        )?;
+        assert!(
+            initialize_events(&mut db)
+                .unwrap_err()
+                .to_string()
+                .contains("incompatible archive format")
+        );
+        let columns: i64 = db.query_row(
+            "SELECT count(*) FROM information_schema.columns WHERE table_catalog = 'archive' AND table_name = 'events'",
+            [], |row| row.get(0),
+        )?;
+        assert_eq!(columns, 1);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the DuckLake extension installed in DuckDB's default extension directory"]
+    fn ducklake_partitions_by_year_and_month_and_sorts_within_files() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("layout-{}", uuid::Uuid::new_v4()));
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(&format!(
+            "LOAD ducklake; ATTACH 'ducklake::memory:' AS archive (DATA_PATH {})",
+            sql_string(path.to_str().unwrap())
+        ))?;
+        initialize_archive(&mut db)?;
+        initialize_events(&mut db)?;
+        let local = rusqlite::Connection::open_in_memory()?;
+        local.execute_batch(
+            r#"CREATE TABLE pending (
+                 seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id BLOB DEFAULT (zeroblob(16)),
+                 site TEXT, host TEXT DEFAULT 'a.test', name TEXT DEFAULT 'pageview',
+                 path TEXT DEFAULT '/', received_second INTEGER,
+                 details TEXT DEFAULT '{"visitor_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","session_id":1}'
+             );
+             INSERT INTO pending(site, received_second) VALUES
+                ('z', unixepoch('2026-03-01')), ('a', unixepoch('2026-03-01')),
+                ('a', unixepoch('2027-03-01')), ('a', unixepoch('2027-04-01'));"#,
+        )?;
+        drain_pending(&local, &mut db, &mut None, 4)?;
+        let files: i64 = db.query_row(
+            "SELECT count(*) FROM ducklake_list_files('archive', 'events')",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(files, 3);
+        let first: String = db.query_row(
+            "SELECT site FROM read_parquet(?, file_row_number = true) ORDER BY file_row_number LIMIT 1",
+            [path.join("main/events/year=2026/month=3/*.parquet").to_str().unwrap()], |row| row.get(0),
+        )?;
+        assert_eq!(first, "a");
+        local.execute(
+            "INSERT INTO pending(site, received_second) VALUES ('a', unixepoch('2027-04-01'))",
+            [],
+        )?;
+        drain_pending(&local, &mut db, &mut None, 1)?;
+        assert_eq!(watermark(&db)?, Sequence(5));
+        assert!(compact(
+            &db,
+            ArchiveTuning {
+                max_files: 2,
+                ..ArchiveTuning::for_test()
+            }
+        )?);
+        let sketches = |db: &Connection| {
+            db.query_row("SELECT count(*) FROM archive.visitor_sketches", [], |row| {
+                row.get::<_, i64>(0)
+            })
+        };
+        assert_eq!(sketches(&db)?, 5);
+        let cutoff = local.query_row("SELECT unixepoch('2026-04-01')", [], |row| row.get(0))?;
+        assert!(retain_day(&mut db, Some(cutoff), None, &RwLock::new(()))?);
+        assert_eq!(sketches(&db)?, 3);
+        clean_retention_files(&db, None)?;
+        drop(db);
+        std::fs::remove_dir_all(path)?;
+        Ok(())
+    }
+
+    #[test]
     fn compaction_alone_schedules_cleanup_for_a_local_catalog() -> Result<()> {
         let mut archive = Archive::for_test(None)?;
         assert!(!archive_maintenance_enabled(&archive.config));
@@ -979,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn archive_batch_commits_daily_counts_and_watermark_together() -> Result<()> {
+    fn archive_batch_commits_hourly_counts_and_watermark_together() -> Result<()> {
         let local = rusqlite::Connection::open_in_memory()?;
         local.execute_batch(
             "CREATE TABLE pending (seq BIGINT); INSERT INTO pending VALUES (1), (2);",
@@ -987,13 +968,11 @@ mod tests {
         let mut lake = Connection::open_in_memory()?;
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (seq BIGINT, event_id UUID, site VARCHAR, host VARCHAR,
-                 name VARCHAR, path VARCHAR, received_second BIGINT, details VARCHAR, visitor_id UUID);
              CREATE TABLE archive.ingest_commits (last_seq BIGINT);
              CREATE TABLE stage (seq BIGINT, event_id VARCHAR, site VARCHAR, host VARCHAR,
                  name VARCHAR, path VARCHAR, received_second BIGINT, details VARCHAR);",
         )?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
+        create_test_events(&lake)?;
         let event = |name: &str| -> Result<_> {
             Ok(crate::model::Event {
                 id: crate::model::EventId(uuid::Uuid::nil()),
@@ -1004,11 +983,11 @@ mod tests {
                 received: UnixSecond(1),
                 details: Some(
                     serde_json::json!({
-                        "session_id": if name == "pageview" { serde_json::json!(u64::MAX) } else { serde_json::json!("session-1") },
+                        "session_id": if name == "pageview" { u64::MAX } else { 42 },
                         "visitor_id": if name == "pageview" {
                             "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
                         } else {
-                            "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+                            "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"
                         }
                     })
                     .to_string(),
@@ -1033,7 +1012,6 @@ mod tests {
             &concat!(
                 include_str!("sql/schema/recent_breakdown_schema.sql"),
                 include_str!("sql/schema/recent_page_prefix_schema.sql"),
-                include_str!("sql/schema/recent_report_scope_schema.sql"),
                 include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
@@ -1042,28 +1020,28 @@ mod tests {
         assert_eq!(
             count(
                 &lake,
-                "SELECT count(*) FROM archive.events WHERE visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' AND details IS NULL"
+                "SELECT count(*) FROM archive.events WHERE visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' AND received_day = DATE '1970-01-01'"
             )?,
             1
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT count(DISTINCT coalesce(visitor_id::VARCHAR, legacy_visitor_id, json_extract_string(details, '$.visitor_id'))) FROM archive.events"
+                "SELECT count(DISTINCT visitor_id) FROM archive.events"
             )?,
             2
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT count(*) FROM archive.events WHERE session_id = 18446744073709551615::UBIGINT AND legacy_session_id IS NULL"
+                "SELECT count(*) FROM archive.events WHERE session_id = 18446744073709551615::UBIGINT"
             )?,
             1
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT count(*) FROM archive.events WHERE session_id IS NULL AND legacy_session_id = 'session-1'"
+                "SELECT count(*) FROM archive.events WHERE session_id = 42"
             )?,
             1
         );
@@ -1071,61 +1049,58 @@ mod tests {
         assert_eq!(
             count(
                 &lake,
-                "SELECT pageviews FROM archive.recent_daily_prefix_shortlist WHERE prefix = '/'"
+                "SELECT pageviews FROM archive.recent_hourly_prefix_shortlist WHERE prefix = '/'"
             )?,
             1
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT last_seq FROM archive.recent_prefix_shortlist_progress"
+                "SELECT batch_end FROM archive.recent_hourly_prefix_shortlist"
+            )?,
+            2
+        );
+        assert_eq!(
+            count(&lake, "SELECT last_seq FROM archive.recent_hourly_counts")?,
+            2
+        );
+        assert_eq!(
+            count(
+                &lake,
+                "SELECT last_visitor_seq FROM archive.recent_hourly_counts"
             )?,
             2
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT sum(total)::BIGINT FROM archive.recent_daily_report_counts"
-            )?,
-            2
-        );
-        assert_eq!(
-            count(
-                &lake,
-                "SELECT last_seq FROM archive.recent_report_scope_progress"
-            )?,
-            2
-        );
-        assert_eq!(
-            count(
-                &lake,
-                "SELECT pageviews FROM archive.recent_daily_page_prefixes"
+                "SELECT pageviews FROM archive.recent_hourly_page_prefixes"
             )?,
             1
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT last_seq FROM archive.recent_page_prefix_progress"
+                "SELECT batch_end FROM archive.recent_hourly_page_prefixes"
             )?,
             2
         );
         assert_eq!(
-            count(&lake, "SELECT first_seq FROM archive.recent_daily_state")?,
+            count(&lake, "SELECT first_seq FROM archive.recent_hourly_state")?,
             1
         );
         assert_eq!(
-            count(&lake, "SELECT events FROM archive.recent_daily_counts")?,
+            count(&lake, "SELECT events FROM archive.recent_hourly_counts")?,
             2
         );
         assert_eq!(
-            count(&lake, "SELECT pageviews FROM archive.recent_daily_counts")?,
+            count(&lake, "SELECT pageviews FROM archive.recent_hourly_counts")?,
             1
         );
         assert_eq!(
             count(
                 &lake,
-                "SELECT total FROM archive.recent_daily_breakdowns WHERE dimension = 'pages'"
+                "SELECT total FROM archive.recent_hourly_breakdowns WHERE dimension = 'pages'"
             )?,
             1
         );
@@ -1138,83 +1113,15 @@ mod tests {
                 .get::<_, i64>(0))?,
             0
         );
-        reconcile_summary_coverage(&mut lake)?;
         assert_eq!(
-            count(&lake, "SELECT count(*) FROM archive.recent_daily_counts")?,
+            count(&lake, "SELECT count(*) FROM archive.recent_hourly_counts")?,
             1
         );
 
         assert_eq!(
-            count(&lake, "SELECT count(*) FROM archive.recent_daily_visitors")?,
+            count(&lake, "SELECT count(*) FROM archive.recent_hourly_visitors")?,
             2
         );
-        assert_eq!(
-            count(
-                &lake,
-                "SELECT last_seq FROM archive.recent_visitor_progress"
-            )?,
-            2
-        );
-        // A previous release can publish the shared summaries without visitor fragments.
-        lake.execute(
-            "UPDATE archive.recent_visitor_progress SET last_seq = 1",
-            [],
-        )?;
-        reconcile_summary_coverage(&mut lake)?;
-        assert_eq!(
-            count(&lake, "SELECT count(*) FROM archive.recent_daily_visitors")?,
-            0
-        );
-        assert_eq!(
-            count(&lake, "SELECT count(*) FROM archive.recent_daily_counts")?,
-            1
-        );
-
-        // A rolled-back server advances the archive without touching the summaries.
-        lake.execute_batch(
-            "INSERT INTO archive.events (seq,event_id,site,host,name,path,received_second,details,visitor_id)
-             SELECT 3, event_id, site, host, name, path, received_second, details, NULL
-             FROM archive.events WHERE seq = 1;
-             INSERT INTO archive.ingest_commits VALUES (3);",
-        )?;
-        reconcile_summary_coverage(&mut lake)?;
-        assert_eq!(count(&lake, "SELECT count(*) FROM archive.events")?, 3);
-        assert_eq!(watermark(&lake)?, Sequence(3));
-        for table in [
-            "recent_daily_state",
-            "recent_breakdown_state",
-            "recent_session_state",
-            "recent_daily_counts",
-            "recent_daily_breakdowns",
-            "recent_session_metrics",
-            "recent_session_pages",
-            "recent_daily_page_prefixes",
-            "recent_page_prefix_progress",
-            "recent_daily_report_counts",
-            "recent_report_scope_progress",
-            "recent_daily_prefix_shortlist",
-            "recent_prefix_shortlist_progress",
-        ] {
-            assert_eq!(
-                count(&lake, &format!("SELECT count(*) FROM archive.{table}"))?,
-                0
-            );
-        }
-
-        flush_batch(
-            &local,
-            &mut lake,
-            &[(Sequence(4), event("pageview")?)],
-            Sequence(4),
-            None,
-        )?;
-        reconcile_summary_coverage(&mut lake)?;
-        assert_eq!(
-            count(&lake, "SELECT first_seq FROM archive.recent_daily_state")?,
-            4
-        );
-        assert_eq!(count(&lake, "SELECT count(*) FROM archive.events")?, 4);
-
         // A row arriving during reclaim belongs to the next pass. Simulate
         // continuous arrivals without relying on scheduling a second thread.
         local.execute_batch(
@@ -1228,11 +1135,11 @@ mod tests {
              CREATE TRIGGER arriving AFTER DELETE ON pending WHEN old.seq = 5
              BEGIN INSERT INTO pending (seq) VALUES (6); END;",
         )?;
-        drain_pending(&local, &mut lake, &mut None)?;
+        drain_pending(&local, &mut lake, &mut None, 1)?;
         assert_eq!(watermark(&lake)?, Sequence(5));
         assert!(spool::batch(&local, 1, Sequence(5))?.is_empty());
         assert_eq!(spool::batch(&local, 1, Sequence(6))?[0].0, Sequence(6));
-        drain_pending(&local, &mut lake, &mut None)?;
+        drain_pending(&local, &mut lake, &mut None, 1)?;
         assert_eq!(watermark(&lake)?, Sequence(6));
         assert!(spool::batch(&local, 1, Sequence(6))?.is_empty());
         Ok(())
@@ -1243,24 +1150,17 @@ mod tests {
         let mut lake = Connection::open_in_memory()?;
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (
-                seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR, name VARCHAR,
-                received_second BIGINT, details VARCHAR
-             );
              CREATE TABLE archive.ingest_commits (last_seq BIGINT);
-             INSERT INTO archive.ingest_commits VALUES (4);
-             INSERT INTO archive.events VALUES
-                (1, 'one', 'a.test', '/', 'pageview', 1, '{\"source\":\"Search\",\"browser\":\"Firefox\",\"visitor_id\":\"v1\",\"session_id\":\"s1\"}'),
-                (2, 'one', 'a.test', '/', 'pageview', 2, '{\"source\":\"Small blog\",\"browser\":\"Firefox\",\"visitor_id\":\"v1\",\"session_id\":\"s1\"}'),
-                (3, 'one', 'a.test', '/', 'signup', 3, '{\"visitor_id\":\"v1\",\"session_id\":\"s2\"}'),
-                (4, 'one', 'a.test', '/', 'pageview', 86400, NULL);",
+             INSERT INTO archive.ingest_commits VALUES (4);",
         )?;
-        lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
+        create_test_events(&lake)?;
         lake.execute_batch(
-            "UPDATE archive.events SET typed_event = true, details = NULL,
-                    source = 'Small blog', browser = 'Firefox',
-                    legacy_visitor_id = 'v1', legacy_session_id = 's1' WHERE seq = 2;",
+            "INSERT INTO archive.events (seq, site, host, path, name, received_second, session_id, source, browser, event_id, received_day) VALUES
+                (1, 'one', 'a.test', '/', 'pageview', 1, 1, 'Search', 'Firefox', uuid(), DATE '1970-01-01'),
+                (2, 'one', 'a.test', '/', 'pageview', 2, 1, 'Small blog', 'Firefox', uuid(), DATE '1970-01-01'),
+                (3, 'one', 'a.test', '/', 'signup', 3, 2, NULL, NULL, uuid(), DATE '1970-01-01'),
+                (4, 'one', 'a.test', '/', 'pageview', 86400, NULL, NULL, NULL, uuid(), DATE '1970-01-02');
+             UPDATE archive.events SET visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' WHERE seq <= 3;",
         )?;
         lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
@@ -1271,7 +1171,6 @@ mod tests {
             &concat!(
                 include_str!("sql/schema/recent_breakdown_schema.sql"),
                 include_str!("sql/schema/recent_page_prefix_schema.sql"),
-                include_str!("sql/schema/recent_report_scope_schema.sql"),
                 include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
@@ -1307,7 +1206,6 @@ mod tests {
             &concat!(
                 include_str!("sql/schema/recent_breakdown_schema.sql"),
                 include_str!("sql/schema/recent_page_prefix_schema.sql"),
-                include_str!("sql/schema/recent_report_scope_schema.sql"),
                 include_str!("sql/schema/recent_prefix_shortlist_schema.sql")
             )
             .replace(" WITH (data_inlining_row_limit = 10)", ""),
@@ -1375,7 +1273,6 @@ mod tests {
             include_str!("sql/schema/recent_summary_schema.sql"),
             include_str!("sql/schema/recent_breakdown_schema.sql"),
             include_str!("sql/schema/recent_page_prefix_schema.sql"),
-            include_str!("sql/schema/recent_report_scope_schema.sql"),
             include_str!("sql/schema/recent_prefix_shortlist_schema.sql"),
         )
         .replace(" WITH (data_inlining_row_limit = 10)", "");
@@ -1387,9 +1284,9 @@ mod tests {
              INSERT INTO archive.daily_visits VALUES
                 (0, 'site', 'a.test', 3, 3, 3),
                 (86400, 'site', 'b.test', 5, 5, 5);
-             INSERT INTO archive.recent_daily_counts VALUES
-                (0, 'site', 'a.test', 1, 1, 1),
-                (86400, 'site', 'a.test', 2, 1, 1);
+             INSERT INTO archive.recent_hourly_counts VALUES
+                (82800, 'site', 'a.test', 1, 1, 1, 1, 1, NULL, NULL),
+                (86400, 'site', 'a.test', 2, 1, 1, 2, 2, NULL, NULL);
              INSERT INTO archive.retention_state VALUES (86400, 4);",
         )?;
         let lock = RwLock::new(());
@@ -1399,7 +1296,7 @@ mod tests {
             "SELECT (SELECT seq FROM archive.events),
                     (SELECT total FROM archive.daily_counts),
                     (SELECT events FROM archive.daily_visits),
-                    (SELECT batch_end FROM archive.recent_daily_counts)",
+                    (SELECT batch_end FROM archive.recent_hourly_counts)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;

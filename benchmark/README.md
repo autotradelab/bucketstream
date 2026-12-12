@@ -25,6 +25,29 @@ Each run needs fresh volumes. Remove the benchmark project's containers and synt
 docker compose -f benchmark/compose.yaml down --volumes
 ```
 
+## All breakdowns
+
+The [million-event results](results/million-api-2026-12-11.md) cover every individual dimension, the visible and combined sections, and the other dashboard GET routes.
+
+Use a fresh benchmark project as above. The `-rich` fixture adds referrers, all five campaign fields, geography, three user agents, four custom event names and up to 1,000 paths. It also collects latency percentiles for accepted seed requests. Keep two events per visitor and a multiple of ten events for the report checks.
+
+```sh
+docker compose -f benchmark/compose.yaml run --build --rm --no-deps benchmark \
+  -rich -seed-only -events=1000000 -events-per-visitor=2 -duration=0 -seed-workers=192
+docker compose -f benchmark/compose.yaml restart bucketstream
+docker compose -f benchmark/compose.yaml up -d --wait bucketstream
+```
+
+Run `report_matrix.py` with Python 3.10+ and access to the dashboard. The benchmark network is private by default. For example, from the repository root on the same UTC day as seeding, run a Python container on that network. Adjust the network if you supplied a different Compose project name.
+
+```sh
+docker run --rm --network bucketstream-benchmark_default \
+  -v "$PWD/benchmark:/bench" -w /bench python:3.12-slim \
+  sh -c 'python report_matrix.py --address bucketstream:8081 --to "$(date -u -d tomorrow +%F)" --trial 1 --output results/trial1.jsonl'
+```
+
+Restart only the API before each additional trial. Increment `--trial` to change the order and choose a new output file. The default site manifest has no funnels. To measure a configured funnel, add one to the history site before restarting. Each JSON line records timings in milliseconds. Failed requests or checks are marked with `error` and cause a nonzero exit.
+
 ## Reading the results
 
 - **Ingest throughput.** The default sweep runs 32, 128, and 512 workers for 30 seconds each. Each worker keeps one `POST /api/event` in flight. The runner reports attempted requests per second, durably accepted events per second, the HTTP 503 count and share, and p50/p95/p99 latency for accepted requests. Rates use wall time through the final in-flight response. The sweep makes no retries and waits for the spool to drain between stages. Compare accepted events per second alongside the 503 share and tail latency to see where the collector starts to saturate.

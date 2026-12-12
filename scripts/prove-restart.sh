@@ -293,13 +293,13 @@ stats '&refresh=true' | jq -e '.events == 2 and .pageviews == 1 and
 echo "Verified site totals while and after scheduled Parquet compaction."
 
 # Keep an entry page in Parquet and the same session's exit in SQLite.
-session="1e275904-a068-4dd0-8559-68e5ecdf43dd"
+session="12345678"
 visitor="0178de97-27df-42d1-b5ab-849cafc90492"
 session_page() {
   local path="$1"
   curl -fsS "$base/api/event" -H 'Content-Type: application/json' \
     -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36 Vivaldi/7.5.0.0' \
-    --data-binary "$(jq -nc --arg path "$path" --arg session "$session" --arg visitor "$visitor" '{
+    --data-binary "$(jq -nc --arg path "$path" --argjson session "$session" --arg visitor "$visitor" '{
       domain: "example.com", name: "pageview", url: ("https://example.com" + $path),
       session_id: $session, visitor_id: $visitor, referrer: "https://www.google.co.uk/search?q=ignore",
       location: {country: "de", region: "Berlin", city: "Berlin"}

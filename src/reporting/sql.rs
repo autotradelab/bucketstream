@@ -37,8 +37,8 @@ impl ReportPaths {
         const JOINED: &str = "events LEFT JOIN report_ranked_event_paths p USING (seq)";
         const SHORT_RANK: &str = "CASE WHEN visitor IS NOT NULL AND path IN (SELECT label FROM report_short_page_totals) THEN path END AS ranked_path";
         const SHORT_SESSION: &str =
-            "CASE WHEN NOT coalesce(seq >= $9 AND day >= $10 AND day < $11, false)
-            AND coalesce(typed_attributes.session_id, meta[1]) IS NOT NULL THEN path END AS path";
+            "CASE WHEN NOT coalesce(seq >= $9 AND bucket >= $10 AND bucket < $11, false)
+            AND coalesce(typed_attributes.session_id, meta[1]::UBIGINT) IS NOT NULL THEN path END AS path";
         if pages_only {
             let (source, paths, guard) = match self {
                 Self::All => ("events", "path".to_owned(), ""),
@@ -50,8 +50,8 @@ impl ReportPaths {
                 ),
             };
             return format!(
-                "pageviews AS (SELECT seq, host, day, {paths}, visitor AS visitor_id,
-                NULL::VARCHAR AS session_id, NULL::VARCHAR AS referrer_host_recorded
+                "pageviews AS (SELECT seq, host, bucket, {paths}, visitor AS visitor_id,
+                NULL::UBIGINT AS session_id, NULL::VARCHAR AS referrer_host_recorded
                 FROM {source} WHERE {{is_pageview}} {guard}),"
             );
         }
@@ -85,7 +85,7 @@ pub(crate) fn summary_counts(input: &str, counts: &str) -> String {
     super::metric_sql(
         &[
             input,
-            &ReportPaths::All.pageviews(false),
+            "pageviews AS (SELECT *, country AS country_name FROM events WHERE {is_pageview}),",
             &ReportPaths::All.dimensions(),
             counts,
         ]

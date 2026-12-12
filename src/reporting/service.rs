@@ -22,6 +22,7 @@ use counts::{Entry, prepare_stats};
 mod counts;
 
 pub struct ReportingService {
+    approximate_visitors: bool,
     slots: Arc<Semaphore>,
     waiting: Semaphore,
     cache: Mutex<VecDeque<Entry>>,
@@ -51,8 +52,9 @@ pub struct Dashboard {
 }
 
 impl ReportingService {
-    pub fn new() -> Self {
+    pub fn new(approximate_visitors: bool) -> Self {
         Self {
+            approximate_visitors,
             slots: Arc::new(Semaphore::new(REPORT_QUERY_SLOTS)),
             waiting: Semaphore::new(REPORT_QUEUE_CAPACITY),
             cache: Mutex::new(VecDeque::new()),

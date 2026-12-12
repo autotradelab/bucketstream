@@ -2,14 +2,14 @@ WITH prefix_inputs AS NOT MATERIALIZED (
     SELECT prefix, total, labels, complete_label, has_visitor FROM report_page_prefix_fragments
     UNION ALL
     SELECT left(label, 16), total, 1, length(label) <= 16, false
-    FROM archive.recent_daily_breakdowns
+    FROM archive.recent_hourly_breakdowns
     WHERE dimension = 'pages' AND $8 IS NOT NULL AND batch_end <= $5
-      AND day >= $9 AND day < $10 AND site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
+      AND bucket >= $9 AND bucket < $10 AND site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
     UNION ALL
     SELECT left(label, 16), total, 1, length(label) <= 16, false
     FROM archive.daily_counts
     WHERE dimension = 'pages' AND $7 AND day >= $3 AND day < $4
-      AND site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
+      AND site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
 ),
 prefix_totals AS MATERIALIZED (
     SELECT prefix, sum(total) AS upper_bound, sum(labels) = 1 OR bool_and(complete_label) AS one_label,

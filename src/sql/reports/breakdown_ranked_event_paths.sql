@@ -1,7 +1,7 @@
 path_rows AS NOT MATERIALIZED (
     SELECT seq, path,
-           ($11 OR NOT coalesce(seq >= $6 AND day >= $7 AND day < $8, false))
-             AND coalesce(typed_attributes.session_id, json_extract_string(details, '$.session_id')) IS NOT NULL AS session_edge
+           ($11 OR NOT coalesce(seq >= $6 AND bucket >= $7 AND bucket < $8, false))
+             AND coalesce(typed_attributes.session_id, json_extract_string(details, '$.session_id')::UBIGINT) IS NOT NULL AS session_edge
     FROM events
     WHERE {is_pageview} AND path IS NOT NULL AND seq >= $9 AND seq <= $10
 )

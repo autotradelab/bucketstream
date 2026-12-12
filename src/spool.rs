@@ -20,7 +20,7 @@ use crate::config::{
     SPOOL_BATCH_DELAY, SPOOL_COMMIT_BATCH_SIZE, SQLITE_BUSY_TIMEOUT, UTC_DAY_SECONDS,
 };
 use crate::model::{Event, EventId, EventName, Hostname, Sequence, SiteId, UnixSecond};
-use crate::telemetry::{Acquisition, Details, SessionId};
+use crate::telemetry::{Acquisition, Details};
 
 const RETRY_WINDOW_SECONDS: i64 = 15 * 60;
 
@@ -130,7 +130,7 @@ const PENDING_SCHEMA: &str = "
 
 fn ensure_pending_index(db: &Connection) -> rusqlite::Result<()> {
     // seq aliases SQLite's rowid, so each site's index entries are ordered by seq.
-    // An upgrade must still be able to drain a full spool using the original scan.
+    // The writer must still be able to drain a full spool using the original scan.
     match db.execute_batch("CREATE INDEX IF NOT EXISTS pending_site ON pending(site)") {
         Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) => {
             eprintln!("no space for pending_site index; retrying on next startup");
@@ -138,19 +138,6 @@ fn ensure_pending_index(db: &Connection) -> rusqlite::Result<()> {
         }
         result => result,
     }
-}
-
-fn prepare_pending(db: &Connection) -> Result<()> {
-    db.execute_batch(PENDING_SCHEMA)?;
-    let has_details: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending') WHERE name = 'details')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_details {
-        db.execute_batch("ALTER TABLE pending ADD COLUMN details TEXT;")?;
-    }
-    Ok(())
 }
 
 pub fn start(
@@ -166,7 +153,7 @@ pub fn start(
         [],
         |row| row.get(0),
     )?;
-    prepare_pending(&db)?;
+    db.execute_batch(PENDING_SCHEMA)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS live_counts (
             site TEXT NOT NULL, host TEXT NOT NULL, received_second INTEGER NOT NULL,
@@ -545,14 +532,8 @@ fn assign_session(
         "SELECT session_id, acquisition FROM active_sessions WHERE visitor_id = ?1 AND last_seen > ?2",
     )?
     .query_row(params![visitor, received.0 - SESSION_IDLE_SECONDS], |row| {
-        let session: Vec<u8> = row.get(0)?;
+        let session = u64::from_be_bytes(row.get(0)?);
         let acquisition: String = row.get(1)?;
-        let session = if let Ok(bytes) = <[u8; 8]>::try_from(session.as_slice()) {
-            SessionId::Numeric(u64::from_be_bytes(bytes))
-        } else {
-            SessionId::Legacy(Uuid::from_slice(&session)
-                .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Blob, Box::new(error)))?)
-        };
         let acquisition: Acquisition = serde_json::from_str(&acquisition)
             .map_err(|error| rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(error)))?;
         Ok((session, acquisition))
@@ -574,7 +555,7 @@ fn assign_session(
     getrandom::fill(&mut session_bytes).map_err(|error| {
         rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.to_string())))
     })?;
-    let session = SessionId::Numeric(u64::from_be_bytes(session_bytes));
+    let session = u64::from_be_bytes(session_bytes);
     tx.prepare_cached(
         "INSERT INTO active_sessions VALUES (?1,?2,?3,?4)
          ON CONFLICT(visitor_id) DO UPDATE SET
@@ -1005,28 +986,26 @@ mod tests {
         assert_eq!(acquisition["source"], "launch");
         assert_eq!(acquisition["referrer_host"], "blog.example");
 
-        // Active sessions written by older releases remain readable and unattributed
-        // referrer details are not fabricated from a later payment return.
-        let legacy_visitor = Uuid::new_v4();
+        // Reject corrupt local session keys instead of joining unrelated visits.
+        let invalid_visitor = Uuid::new_v4();
         tx.execute(
             "INSERT INTO active_sessions VALUES (?1,?2,100,?3)",
             params![
-                legacy_visitor.as_bytes().as_slice(),
+                invalid_visitor.as_bytes().as_slice(),
                 Uuid::new_v4().as_bytes().as_slice(),
                 "{\"source\":\"Google\"}"
             ],
         )?;
         let mut returned = collect("https://payments.example/", "");
-        assign_session(
-            &tx,
-            legacy_visitor.as_bytes(),
-            UnixSecond(110),
-            &mut returned,
-        )?;
-        let acquisition = serde_json::to_value(&returned.acquisition)?;
-        assert_eq!(acquisition["source"], "Google");
-        assert!(acquisition["referrer_host"].is_null());
-        assert_eq!(acquisition["referrer_host_recorded"], false);
+        assert!(
+            assign_session(
+                &tx,
+                invalid_visitor.as_bytes(),
+                UnixSecond(110),
+                &mut returned,
+            )
+            .is_err()
+        );
         Ok(())
     }
 

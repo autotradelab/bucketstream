@@ -139,22 +139,25 @@ fn count_with_limit(
         }
         programs.push(program);
     }
-    let source = match paths {
-        ReportPaths::All | ReportPaths::Shortlist => "events",
-        ReportPaths::Prefetched => {
-            "(SELECT e.* EXCLUDE (path), p.session_path AS path
-            FROM events e LEFT JOIN report_ranked_event_paths p USING (seq))"
-        }
+    // Read only funnel columns. Reuse page paths already fetched for breakdowns.
+    let (archive_path, path_join, page_path) = match paths {
+        ReportPaths::All | ReportPaths::Shortlist => ("path", "", "path"),
+        ReportPaths::Prefetched => (
+            "NULL::VARCHAR",
+            "LEFT JOIN report_ranked_event_paths USING (seq)",
+            "session_path",
+        ),
     };
-    let sql = paths.events("")
-        + &format!(
-            include_str!("sql/reports/funnel_matches.sql"),
-            source = source
-        );
+    let sql = format!(
+        include_str!("sql/reports/funnel_matches.sql"),
+        archive_path = archive_path,
+        path_join = path_join,
+        page_path = page_path
+    );
     let mut statement = lake.prepare(&metric_sql(&sql))?;
     let mut events = statement.query(duckdb::params![
         scope.site.as_str(),
-        serde_json::to_string(&scope.hosts)?,
+        crate::reporting::host_list(&scope.hosts),
         range.from.0,
         range.to.0,
         watermark.0,
@@ -167,7 +170,7 @@ fn count_with_limit(
         if row.get::<_, i64>(3)? > limit as i64 {
             return Ok(None);
         }
-        let session = (row.get::<_, String>(0)?, row.get::<_, String>(1)?);
+        let session = (row.get::<_, String>(0)?, row.get::<_, u64>(1)?);
         if previous.as_ref() != Some(&session) {
             progress.fill(0);
             previous = Some(session);
@@ -209,29 +212,28 @@ mod tests {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch(r#"
           ATTACH ':memory:' AS archive;
-          CREATE TABLE archive.events(seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR, name VARCHAR, received_second BIGINT, details VARCHAR);
+          CREATE TABLE archive.events(seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR, name VARCHAR, received_second BIGINT, session_id UBIGINT);
           CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);
           INSERT INTO archive.events VALUES
-          (1,'one','one.test','/pricing','pageview',10,'{"session_id":"x"}'),
-          (2,'one','one.test','/pricing','signup',10,'{"session_id":"x"}'),
-          (3,'one','one.test','/pricing','signup',10,'{"session_id":"y"}'),
-          (4,'one','one.test','/pricing','pageview',10,'{"session_id":"y"}'),
-          (5,'one','one.test','/pricing','pageview',10,'{}'),
-          (6,'one','two.test','/pricing','pageview',10,'{"session_id":"x"}'),
-          (7,'one','one.test','/pricing','pageview',5,'{"session_id":"early"}'),
-          (8,'other','one.test','/pricing','pageview',10,'{"session_id":"other"}'),
-          (9,'one','one.test','/pricing','click',10,'{"session_id":"event-only"}'),
-          (12,'one','one.test','/pricing','pageview',10,'{"session_id":"past-watermark"}');
+          (1,'one','one.test','/pricing','pageview',10,1),
+          (2,'one','one.test','/pricing','signup',10,1),
+          (3,'one','one.test','/pricing','signup',10,2),
+          (4,'one','one.test','/pricing','pageview',10,2),
+          (5,'one','one.test','/pricing','pageview',10,NULL),
+          (6,'one','two.test','/pricing','pageview',10,1),
+          (7,'one','one.test','/pricing','pageview',5,3),
+          (8,'other','one.test','/pricing','pageview',10,4),
+          (9,'one','one.test','/pricing','click',10,5),
+          (12,'one','one.test','/pricing','pageview',10,6);
+          ALTER TABLE archive.events ADD COLUMN received_day DATE DEFAULT DATE '1970-01-01';
           INSERT INTO report_tail VALUES
-          (10,'one.test','/else','click','{"session_id":"x"}'),
-          (11,'one.test','/else','signup','{"session_id":"x"}'),
-          (13,'one.test','/else','signup','{"session_id":"x"}'),
-          (14,'one.test','/else','signup','{"session_id":"early"}'),
-          (15,'one.test','/pricing','pageview','{"session_id":"partial"}'),
-          (16,'one.test','/else','signup','{"session_id":"partial"}');
+          (10,'one.test','/else','click','{"session_id":1}'),
+          (11,'one.test','/else','signup','{"session_id":1}'),
+          (13,'one.test','/else','signup','{"session_id":1}'),
+          (14,'one.test','/else','signup','{"session_id":3}'),
+          (15,'one.test','/pricing','pageview','{"session_id":7}'),
+          (16,'one.test','/else','signup','{"session_id":7}');
         "#)?;
-        lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         let funnel: Funnel = serde_json::from_str(
             r#"{"name":"Signup","steps":[{"kind":"page","value":"/pricing"},{"kind":"event","value":"signup"},{"kind":"event","value":"signup"}]}"#,
         )?;
@@ -299,8 +301,7 @@ mod tests {
         );
         assert_eq!(result[0].reached, [4, 2, 1]);
         lake.execute_batch(
-            "CREATE TEMP VIEW report_ranked_archive_events AS SELECT * FROM archive.events;
-             CREATE TEMP TABLE report_ranked_event_paths AS
+            "CREATE TEMP TABLE report_ranked_event_paths AS
              SELECT seq, path AS session_path FROM archive.events WHERE name = 'pageview'
              UNION ALL
              SELECT seq, path FROM report_tail WHERE name = 'pageview'",
@@ -336,12 +337,10 @@ mod tests {
             SELECT i AS seq, 'one' AS site,
                    CASE WHEN i % 4 < 2 THEN 'a.test' ELSE 'www.a.test' END AS host,
                    '/start' AS path, CASE WHEN i % 2 = 0 THEN 'pageview' ELSE '/start' END AS name,
-                   i AS received_second, json_object('session_id', (i // 2)::VARCHAR)::VARCHAR AS details
+                   i AS received_second, DATE '1970-01-01' + (i // 86400)::INTEGER AS received_day, (i // 2)::UBIGINT AS session_id
             FROM range(0, 250002) r(i);
             CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);
         "#)?;
-        lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         let funnel: Funnel = serde_json::from_str(
             r#"{"name":"Path and event share a label","steps":[{"kind":"page","value":"/start"},{"kind":"event","value":"/start"}]}"#,
         )?;

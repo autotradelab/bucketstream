@@ -8,7 +8,7 @@ Country reports use the bundled **DB-IP Country Lite snapshot from December 2026
 
 Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
 
-The API needs no persistent volume. It acknowledges events locally and schedules S3 uploads every 30 seconds by default. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Upgrading an existing deployment?** [Drain the old writer and verify the checkpoint](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment) before detaching its storage.
+The API needs no persistent volume. It acknowledges events locally and schedules S3 uploads every 30 seconds by default. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Breaking storage change.** Start this version with a fresh data directory and S3 archive prefix. [Preserve the previous archive](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
 
 ## Try it locally
 
@@ -91,7 +91,7 @@ sequenceDiagram
 
 After each nonempty archive batch, Bucketstream saves a copy of the DuckLake catalog to S3. A fresh server restores this checkpoint to find the Parquet files it should query.
 
-For reports covering whole days, DuckDB reads daily summaries. Bucketstream caches completed reports for 30 seconds. [Architecture](docs/architecture.md) · [Commit and upload timings](benchmark/README.md#local-commit-and-upload-timings)
+DuckDB combines hourly summaries with raw events for partial hours and pending SQLite rows. Bucketstream caches completed reports for 30 seconds. [Architecture](docs/architecture.md) · [Commit and upload timings](benchmark/README.md#local-commit-and-upload-timings)
 
 ## Quickstart with Hetzner Object Storage
 
@@ -275,7 +275,7 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 **Recovery from S3.** A replacement starts from the last published checkpoint. If the temporary disk is lost, newer events are lost too. Slow uploads, backlogs or an outage can extend the loss window beyond the default 30-second interval. [S3 permissions](docs/deployment.md#set-up-sites-and-storage)
 
-**Existing volumes.** Keep the old data directory attached until its SQLite backlog is drained and its catalog checkpoint verified. In Helm, set `persistence.ephemeral: false` for the first upgrade of a PVC-backed release. [Upgrade and recovery procedure](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment)
+**Existing deployments.** Drain the old writer before switching. Keep its files and checkpoint separate. The new schema has no in-place migration. API clients supplying `session_id` must send an unsigned integer.
 
 **Retention and pruning.** Bucketstream keeps all event history by default. Set `BUCKETSTREAM_RETENTION_DAYS=90` to keep the current UTC day and the preceding 90 days as raw events, then roll older events up into daily summaries. Set `BUCKETSTREAM_HISTORY_RETENTION_DAYS` to put an age limit on both raw events and summaries. With checkpoints enabled, Bucketstream publishes the updated catalog before deleting obsolete Parquet files. Let Bucketstream manage archive cleanup so active files stay available to reports and recovery. [Retention, cleanup, and S3 permissions](docs/deployment.md#roll-up-older-events)
 
@@ -304,7 +304,13 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_SITES_S3_URI` | Required | Private site manifest, such as `s3://bucket/config/sites.json`. The object must sit outside the archive prefix. |
 | `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish DuckLake catalog checkpoints to S3. Both Compose examples require `true`. Legacy installations with retained storage can opt out with `false`. Helm requires `persistence.ephemeral: false` for `ducklakeCheckpoints: false`. |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
-| `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Minimum seconds between compaction passes. Set to `0` to disable compaction. |
+| `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Base delay between passes. A full pass shortens the next delay to one quarter. Set to `0` to disable compaction. |
+| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Maximum events per archive transaction, from 1 to 100,000. |
+| `BUCKETSTREAM_COMPACT_TARGET_MIB` | `32` | Target merged Parquet size in MiB, from 1 to 1,024. |
+| `BUCKETSTREAM_COMPACT_MAX_FILES` | `16` | Input file limit per table per compaction pass, from 2 to 1,024. |
+| `BUCKETSTREAM_DUCKDB_THREADS` | `2` | DuckDB worker threads, from 1 to 256. |
+| `BUCKETSTREAM_DUCKDB_MEMORY_MIB` | `768` | Buffer manager budget in MiB, at least 128. Allow extra process memory. |
+| `BUCKETSTREAM_APPROXIMATE_VISITORS` | `false` | Estimate unique visitors in stats with HyperLogLog. Sessions remain exact. |
 | `BUCKETSTREAM_RETENTION_DAYS` | `0` (off) | Keep raw events for this many UTC days, plus the current UTC day. Older days become exact daily counts. |
 | `BUCKETSTREAM_HISTORY_RETENTION_DAYS` | `0` (off) | Discard raw events and daily summaries beyond this many complete UTC days. A positive value must cover the raw event retention window. |
 | `BUCKETSTREAM_SHUTDOWN_SECONDS` | `20` | Drain-and-flush budget in seconds, from 1 to 3,600. HTTP shutdown can take up to 5 more seconds. |

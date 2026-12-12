@@ -33,18 +33,20 @@ def fixture(data, prefix, typed, endpoint, s3):
                 ENDPOINT '{endpoint}', USE_SSL false, URL_STYLE 'path');
             ATTACH 'ducklake:{data / "catalog.duckdb"}' AS archive
                 (DATA_PATH 's3://{BUCKET}/{prefix}/events/');
-            CREATE TABLE archive.events (
-                seq BIGINT NOT NULL, event_id UUID NOT NULL, site VARCHAR NOT NULL,
-                host VARCHAR NOT NULL, name VARCHAR NOT NULL, path VARCHAR NOT NULL,
-                received_second BIGINT NOT NULL, details VARCHAR, visitor_id UUID
-            ) WITH (data_inlining_row_limit=0);
             CREATE TABLE archive.ingest_commits (last_seq BIGINT NOT NULL);
             CREATE TEMP TABLE stage (
                 seq BIGINT, event_id VARCHAR, site VARCHAR, host VARCHAR, name VARCHAR,
                 path VARCHAR, received_second BIGINT, details VARCHAR
             );""")
         if typed:
-            db.execute((ROOT / "src/sql/schema/event_columns.sql").read_text())
+            db.execute((ROOT / "src/sql/schema/events.sql").read_text())
+        else:
+            db.execute("""
+            CREATE TABLE archive.events (
+                seq BIGINT NOT NULL, event_id UUID NOT NULL, site VARCHAR NOT NULL,
+                host VARCHAR NOT NULL, name VARCHAR NOT NULL, path VARCHAR NOT NULL,
+                received_second BIGINT NOT NULL, details VARCHAR, visitor_id UUID
+            ) WITH (data_inlining_row_limit=0);""")
         site = {
             "id": SITE,
             "host": SITE,
@@ -63,6 +65,7 @@ def fixture(data, prefix, typed, endpoint, s3):
         )
         archive = (
             (ROOT / "src/sql/ingest/archive_events.sql").read_text()
+            + "INSERT INTO archive.events BY NAME SELECT * FROM batch; DROP TABLE batch;"
             if typed
             else f"""
             INSERT INTO archive.events ({BASE_COLUMNS}, visitor_id)
@@ -200,6 +203,8 @@ def main():
                     ("cold", "warm"), queries
                 ):
                     assert cache == "MISS", (report, label, temperature, cache)
+                    if report == "headline":
+                        assert not payload.pop("approximate_visitors", False)
                     assert payload == reference.setdefault(temperature, payload), (
                         report,
                         label,

@@ -44,9 +44,6 @@ pub const COLLECTOR_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60);
 // Archive
 pub const DUCKDB_EXTENSIONS_DIR: &str = "extensions";
 pub const DUCKLAKE_CATALOG_FILE: &str = "catalog.duckdb";
-pub const ARCHIVE_BATCH_SIZE: i64 = 8_192;
-pub const COMPACTION_TARGET_FILE_SIZE: &str = "8 MiB";
-pub const MAX_COMPACTION_FILES: u32 = 4;
 pub const UTC_DAY_SECONDS: i64 = 86_400;
 
 // Site manifest
@@ -83,6 +80,7 @@ pub struct Config {
     pub public_collector_url: Option<String>,
     pub favicon_url: Option<String>,
     pub site_admin: bool,
+    pub approximate_visitors: bool,
     pub ingest_ip_requests_per_second: u32,
     pub ingest_ip_burst: std::num::NonZeroU32,
     pub shutdown_timeout: Duration,
@@ -97,7 +95,51 @@ pub struct Config {
     pub ga4_source_categories: Option<PathBuf>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ArchiveTuning {
+    pub threads: u32,
+    pub memory_mib: u32,
+    pub batch_size: u32,
+    pub target_mib: u32,
+    pub max_files: u32,
+}
+
+impl ArchiveTuning {
+    fn load(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<Self> {
+        let setting = |name, default, min, max| -> Result<u32> {
+            let value = get(name)
+                .map(|s| s.to_string_lossy().parse::<u32>())
+                .transpose()
+                .with_context(|| format!("{name} must be an integer"))?
+                .unwrap_or(default);
+            ensure!(
+                (min..=max).contains(&value),
+                "{name} must be in {min}..={max}"
+            );
+            Ok(value)
+        };
+        Ok(Self {
+            threads: setting("BUCKETSTREAM_DUCKDB_THREADS", 2, 1, 256)?,
+            memory_mib: setting("BUCKETSTREAM_DUCKDB_MEMORY_MIB", 768, 128, u32::MAX)?,
+            batch_size: setting(
+                "BUCKETSTREAM_ARCHIVE_BATCH_SIZE",
+                32_768,
+                1,
+                MAX_PENDING_EVENTS as u32,
+            )?,
+            target_mib: setting("BUCKETSTREAM_COMPACT_TARGET_MIB", 32, 1, 1024)?,
+            max_files: setting("BUCKETSTREAM_COMPACT_MAX_FILES", 16, 2, 1024)?,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self::load(|_| None).unwrap()
+    }
+}
+
 pub struct ArchiveConfig {
+    pub tuning: ArchiveTuning,
     pub data_path: Url,
     pub endpoint: Url,
     pub url_style: &'static str,
@@ -249,11 +291,17 @@ impl Config {
             )?,
             favicon_url: favicon_url(&env::var("BUCKETSTREAM_FAVICON_URL").unwrap_or_default())?,
             site_admin,
+            approximate_visitors: env::var_os("BUCKETSTREAM_APPROXIMATE_VISITORS")
+                .map(|value| value.to_string_lossy().parse())
+                .transpose()
+                .context("BUCKETSTREAM_APPROXIMATE_VISITORS must be true or false")?
+                .unwrap_or(false),
             ingest_ip_requests_per_second,
             ingest_ip_burst,
             shutdown_timeout: Duration::from_secs(shutdown_seconds),
             data_dir,
             archive: ArchiveConfig {
+                tuning: ArchiveTuning::load(|name| env::var_os(name))?,
                 data_path,
                 endpoint,
                 url_style: parse_s3_url_style(
@@ -456,6 +504,32 @@ mod favicon_tests {
             "https://name:password@icons.example.com/{{domain}}",
         ] {
             assert!(favicon_url(invalid).is_err(), "{invalid}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod archive_tuning_tests {
+    use super::*;
+
+    #[test]
+    fn archive_limits_are_validated_before_startup() {
+        let with =
+            |key, value: &str| ArchiveTuning::load(|name| (name == key).then(|| value.into()));
+        assert_eq!(
+            with("BUCKETSTREAM_ARCHIVE_BATCH_SIZE", "1234")
+                .unwrap()
+                .batch_size,
+            1234
+        );
+        for (key, value) in [
+            ("BUCKETSTREAM_ARCHIVE_BATCH_SIZE", "100001"),
+            ("BUCKETSTREAM_DUCKDB_THREADS", "0"),
+            ("BUCKETSTREAM_DUCKDB_MEMORY_MIB", "768MiB"),
+            ("BUCKETSTREAM_COMPACT_TARGET_MIB", "0"),
+            ("BUCKETSTREAM_COMPACT_MAX_FILES", "1"),
+        ] {
+            assert!(with(key, value).is_err(), "{key}");
         }
     }
 }

@@ -28,7 +28,13 @@ Values below are the Rust binary's defaults. Compose and Helm provide their own 
 | `BUCKETSTREAM_BOOTSTRAP_SITES_FILE` | Unset | Path to a JSON file containing the same hostname array. Takes precedence over the inline value and is read only when auto-setup needs to create the object. |
 | `BUCKETSTREAM_SITE_ADMIN` | `false` | Enable site creation through the dashboard. |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
-| `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Minimum seconds between compaction passes. Set to `0` to disable compaction. |
+| `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Base delay between passes. A full pass shortens the next delay to one quarter. Set to `0` to disable compaction. |
+| `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Maximum events per archive transaction, from 1 to 100,000. |
+| `BUCKETSTREAM_COMPACT_TARGET_MIB` | `32` | Target merged Parquet size in MiB, from 1 to 1,024. |
+| `BUCKETSTREAM_COMPACT_MAX_FILES` | `16` | Input file limit per table per compaction pass, from 2 to 1,024. |
+| `BUCKETSTREAM_DUCKDB_THREADS` | `2` | DuckDB worker threads, from 1 to 256. |
+| `BUCKETSTREAM_DUCKDB_MEMORY_MIB` | `768` | Buffer manager budget in MiB, at least 128. Allow extra process memory. |
+| `BUCKETSTREAM_APPROXIMATE_VISITORS` | `false` | Estimate unique visitors in stats with HyperLogLog. Sessions remain exact. |
 | `BUCKETSTREAM_RETENTION_DAYS` | `0` (off) | Keep raw events for this many UTC days, plus the current UTC day. Older days become exact daily counts. |
 | `BUCKETSTREAM_HISTORY_RETENTION_DAYS` | `0` (off) | Discard raw events and daily summaries beyond this many complete UTC days. A positive value must cover the raw event retention window. |
 | `BUCKETSTREAM_SHUTDOWN_SECONDS` | `20` | Drain-and-flush budget in seconds, from 1 to 3,600. HTTP shutdown can take up to 5 more seconds. |

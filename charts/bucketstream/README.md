@@ -149,6 +149,8 @@ a short collection gap. The default 35-second termination grace exceeds the
 
 ## Storage upgrades
 
+**Archive format change.** For a pre-hourly archive, drain the previous writer using its original version. Preserve its data directory and S3 objects. Use a fresh data directory and a new S3 archive prefix for this release. There is no automatic conversion. The following storage instructions apply only to deployments already using the new schema.
+
 Follow the [upgrade procedure](../../docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment)
 before detaching a PVC. Existing PVC-backed installations must explicitly
 keep their claim on the first upgrade. Retain the release name, namespace,

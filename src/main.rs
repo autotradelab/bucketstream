@@ -3,6 +3,7 @@ mod breakdowns;
 mod catalog_checkpoint;
 mod client_ip;
 mod config;
+mod disk_cache;
 mod funnels;
 mod ga4_sources;
 mod geography;
@@ -12,6 +13,7 @@ mod model;
 mod referrers;
 mod reporting;
 mod site_manifest;
+mod sketch;
 mod spool;
 mod telemetry;
 mod user_agents;
@@ -139,7 +141,7 @@ async fn serve() -> Result<()> {
             config.ingest_ip_burst,
         ),
         archive,
-        reporting: reporting::service::ReportingService::new(),
+        reporting: reporting::service::ReportingService::new(config.approximate_visitors),
         telemetry,
         daily_visitor_key: daily_visitor_key.clone(),
         _process_lock: process_lock,

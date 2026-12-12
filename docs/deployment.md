@@ -66,7 +66,7 @@ The demo uses local credentials, publishes its ports on loopback, and enables **
 
 ## Deployment
 
-Run one Bucketstream writer per archive, even across different data directories. The [Helm chart](../charts/bucketstream/README.md) provides a single-replica StatefulSet, temporary pod storage, separate Services and optional ingresses. See the [production values example](../charts/bucketstream/values-production.example.yaml). For an existing installation, [migrate the old writer first](ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
+Run one Bucketstream writer per archive, even across different data directories. The [Helm chart](../charts/bucketstream/README.md) provides a single-replica StatefulSet, temporary pod storage, separate Services and optional ingresses. See the [production values example](../charts/bucketstream/values-production.example.yaml). For an existing installation, [preserve the old archive and use a fresh prefix](ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
 
 ### Expose the listeners
 
@@ -124,15 +124,15 @@ Bucketstream schedules cleanup when compaction is enabled, including when you ke
 
 On `SIGTERM`, the collector closes admission and fails readiness. The server finishes queued writes and attempts a final archive flush. If the flush fails, preserve the local data directory to recover pending events. Deployments with checkpoints disabled require the original data directory. Configure the Kubernetes termination grace period above the flush budget plus five seconds for HTTP shutdown. The chart defaults to 35 seconds. Expect a brief service gap during a single-replica rollout. [Kubernetes pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)
 
-DuckDB uses a 768 MiB buffer manager budget and two execution threads per Bucketstream process. Queries can spill up to 4 GiB to `duckdb-temp` inside the data directory. The DuckDB budget covers managed buffers. Container memory also includes other query allocations and the rest of the server.
+### Query storage and tuning
 
-Archive batches commit UTC-day event and pageview counts by site and hostname alongside raw events and the archive watermark. Daily stats use those counts for whole covered days and read raw rows for partial days and events archived before summaries were enabled. Visitors and sessions still use the exact IDs across the requested range.
+Start with an empty data directory and a fresh archive prefix. Bucketstream rejects the previous event schema. Drain the previous writer on its own version and keep that archive separate.
 
-Archive batches also write daily breakdown counts and per-host session fragments. Breakdown reports merge the fragments by sequence for entry and exit pages and combine daily counts with raw events from partial days, pending events, and batches archived before the new tables were enabled.
+DuckDB defaults to two threads and a 768 MiB buffer manager budget. Leave room for other process allocations. Evicted remote file blocks share the 4 GiB `duckdb-temp` limit with query spills. Use local SSD storage for this directory. The cache validates remote blocks and is disposable on restart. The 30-second HTTP report cache is independent.
 
-New archive batches store canonical visitor IDs in a nullable UUID column. On upgrade, older files stay in place. Stats and breakdowns read the stored JSON identity when the column is null. Pending events use their JSON identity. Reports deduplicate across both formats per hostname.
+Raw events are partitioned by UTC year and month, then sorted by site, date, event name, host and timestamp. Each transaction decodes the pending rows once and writes both raw data and hourly summaries. Summaries include counts by dimension, page prefixes, entry and exit pages, session metrics, distinct visitor IDs and sparse HyperLogLog registers. Reports combine complete UTC hours with partial hours and pending data, using the snapshot watermark to avoid counting a batch twice. Retention removes hourly data alongside the corresponding raw events.
 
-Archive batches also summarize all session-linked events by UTC day, host, and session, storing event and pageview counts and the earliest and latest event times. Session summaries default to Zstandard compression when the archive has no explicit compression setting. Stats merges these fragments across batches and days to compute exact visits, bounces, and duration. Batches also store unique visitor IDs by site, host and day. Stats uses those IDs for fully covered days and computes distinct visitors over the requested range. Older batches and partial days use raw events. Retention removes both kinds of fragment alongside the corresponding raw events.
+The default compaction pass merges up to 16 files per table toward 32 MiB. A saturated pass reduces the next delay from 900 to 225 seconds. Larger batches and files can reduce object requests at the cost of more work per write. Monitor queue depth, archive latency, memory and temporary disk use before increasing these limits. See [server settings](configuration.md) for all tuning variables. Helm supports overrides via `extraEnv`.
 
 ### Roll up older events
 

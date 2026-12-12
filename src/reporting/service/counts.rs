@@ -12,7 +12,9 @@ use serde::Serialize;
 use crate::{
     config::{ARCHIVE_CACHE_CAPACITY, ARCHIVE_CACHE_TTL, MAX_CACHED_GROUPS, UTC_DAY_SECONDS},
     model::{Hostname, Sequence, SiteId, UnixSecond},
-    reporting::{Counts, Interval, PENDING_FILTER, PendingScope, Range, ScopedReport, metric_sql},
+    reporting::{
+        Counts, Interval, PENDING_FILTER, PendingScope, Range, ScopedReport, host_list, metric_sql,
+    },
 };
 
 #[derive(Serialize)]
@@ -66,6 +68,7 @@ impl Stats {
 
 #[derive(Default, Serialize)]
 struct VisitMetrics {
+    approximate_visitors: bool,
     unique_visitors: Option<i64>,
     total_visits: Option<i64>,
     session_pageviews: Option<i64>,
@@ -100,7 +103,7 @@ enum History {
 #[derive(PartialEq, Eq)]
 pub(super) struct CacheKey {
     site: SiteId,
-    hosts_json: String,
+    hosts: Vec<Hostname>,
     range: Range,
     archived_through: Sequence,
     retention_revision: i64,
@@ -124,32 +127,19 @@ pub(super) fn prepare_stats(
         lake,
         scope,
         range,
-        hosts_json,
-        accepted,
-        archived,
         watermark,
         retention,
         rolled_up,
+        ..
     } = snapshot;
-    // A daily fragment covers a whole archive batch. If SQLite pinned an older
-    // sequence, use raw rows to exclude the part of the batch that lies beyond it.
-    let summary_first_seq = if range.interval == Interval::Day && archived <= accepted {
-        lake.query_row(
-            "SELECT min(first_seq) FROM archive.recent_daily_state",
-            [],
-            |row| row.get::<_, Option<i64>>(0),
-        )?
-    } else {
-        None
-    };
     let key = CacheKey {
         site: scope.site.clone(),
-        hosts_json: hosts_json.clone(),
+        hosts: scope.hosts.clone(),
         range: *range,
         archived_through: *watermark,
         retention_revision: retention.revision,
         summary_after: retention.before,
-        summary_first_seq,
+        summary_first_seq: snapshot.summary_first_seq()?,
         rolled_up: *rolled_up,
     };
     let filter = snapshot.pending();
@@ -170,8 +160,6 @@ impl ReportingService {
             lake: lake_snapshot,
             scope,
             range,
-            archived: watermark,
-            accepted,
             rolled_up,
             ..
         } = snapshot;
@@ -200,21 +188,10 @@ impl ReportingService {
                 }])
                 .inc();
         }
-        let (session_first_seq, visitor_first_seq) = if watermark <= accepted {
-            lake_snapshot.query_row(
-                "SELECT (SELECT min(first_seq) FROM archive.recent_session_state),
-                        (SELECT min(first_seq) FROM archive.recent_visitor_state
-                         WHERE ? = (SELECT max(last_seq) FROM archive.recent_visitor_progress))",
-                [watermark.0],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
-        } else {
-            (None, None)
-        };
-        prepare_visits(lake_snapshot, &key, session_first_seq, visitor_first_seq)?;
+        let estimates = self.approximate_visitors && !rolled_up;
+        prepare_visits(lake_snapshot, &key, estimates)?;
         let rows = archived.counts.iter().chain(&tail);
-        let (mut metrics, daily) =
-            visit_metrics(lake_snapshot, range.interval, rolled_up, rows.clone())?;
+        let (mut metrics, daily) = visit_metrics(lake_snapshot, &key, estimates, rows.clone())?;
         drop(sql_timer);
         if !matches!(status, CacheStatus::Hit) {
             self.store(key, Arc::clone(&archived));
@@ -297,46 +274,47 @@ fn query_archive(lake: &duckdb::Connection, key: &CacheKey) -> Result<Arc<Archiv
              SELECT day, host, sum(total)::BIGINT AS events,
                     coalesce(sum(total) FILTER (WHERE dimension = '{pageviews_bucket}'), 0)::BIGINT AS pageviews
              FROM archive.daily_counts
-             WHERE $7 AND site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
-               AND day >= $4 AND day < $5 AND dimension IN ('{pageviews_bucket}', '{custom_events_bucket}')
+             WHERE $7 AND site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+               AND day >= $3 AND day < $4 AND dimension IN ('{pageviews_bucket}', '{custom_events_bucket}')
              GROUP BY day, host
          ), rolled_visits AS (
              SELECT day, host, max(events) AS events, max(unique_visitors) AS unique_visitors,
                     max(total_visits) AS total_visits
              FROM archive.daily_visits
-             WHERE $7 AND site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
-               AND day >= $4 AND day < $5
+             WHERE $7 AND site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+               AND day >= $3 AND day < $4
              GROUP BY day, host
              HAVING count(*) = 1
          )
-         SELECT (received_second // CAST($1 AS BIGINT)) * CAST($1 AS BIGINT) AS bucket,
+         SELECT (received_second // CAST($6 AS BIGINT)) * CAST($6 AS BIGINT) AS bucket,
                 host, count(*), count(*) FILTER (WHERE {is_pageview}), false, NULL, NULL
          FROM archive.events
-         WHERE site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
-           AND received_second >= $4 AND received_second < $5 AND seq <= $6
+         WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+           AND {partition_range}
+           AND received_second >= $3 AND received_second < $4 AND seq <= $5
            AND NOT ($8 IS NOT NULL AND seq >= $8
                AND received_second >= $9 AND received_second < $10)
          GROUP BY 1, 2
          UNION ALL
-         SELECT day, host, sum(events)::BIGINT, sum(pageviews)::BIGINT, false, NULL, NULL
-         FROM archive.recent_daily_counts
-         WHERE $8 IS NOT NULL AND day >= $9 AND day < $10 AND batch_end <= $6
-           AND site = $2 AND host IN (SELECT unnest($3::JSON::VARCHAR[]))
-         GROUP BY day, host
+         SELECT hour_start // $6 * $6, host, sum(events)::BIGINT, sum(pageviews)::BIGINT, false, NULL, NULL
+         FROM archive.recent_hourly_counts
+         WHERE $8 IS NOT NULL AND hour_start >= $9 AND hour_start < $10 AND batch_end <= $5
+           AND site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+         GROUP BY 1, 2
          UNION ALL
          SELECT c.day, c.host, c.events, c.pageviews, true, v.unique_visitors, v.total_visits
          FROM rolled_counts c
          LEFT JOIN rolled_visits v ON c.day = v.day AND c.host = v.host AND c.events = v.events",
     ))?;
-    let (complete_from, complete_to) = key.range.complete_days(key.summary_after);
+    let (complete_from, complete_to) = key.range.complete_hours(key.summary_after);
     let rows = statement.query_map(
         duckdb::params![
-            key.range.interval.seconds(),
             key.site.as_str(),
-            key.hosts_json.as_str(),
+            host_list(&key.hosts),
             key.range.from.0,
             key.range.to.0,
             key.archived_through.0,
+            key.range.interval.seconds(),
             key.rolled_up,
             key.summary_first_seq,
             complete_from,
@@ -473,28 +451,34 @@ fn stage_stats_tail(
     Ok(())
 }
 
-fn prepare_visits(
-    lake: &duckdb::Connection,
-    key: &CacheKey,
-    first_seq: Option<i64>,
-    visitor_first_seq: Option<i64>,
-) -> Result<()> {
-    let (from, to) = key.range.complete_days(key.summary_after);
-    lake.execute_batch("DROP TABLE IF EXISTS temp.report_visits")?;
+fn prepare_visits(lake: &duckdb::Connection, key: &CacheKey, estimates: bool) -> Result<()> {
+    let (from, to) = key.range.complete_hours(key.summary_after);
+    let first_seq = key.summary_first_seq;
+    let hosts = host_list(&key.hosts);
     lake.execute(
         &metric_sql(include_str!("../../sql/reports/stats_visits.sql")),
         duckdb::params![
             key.site.as_str(),
-            key.hosts_json,
+            hosts,
             key.range.from.0,
             key.range.to.0,
             key.archived_through.0,
             first_seq,
             from,
             to,
-            visitor_first_seq,
+            estimates,
         ],
     )?;
+    if estimates {
+        crate::sketch::prepare(
+            lake,
+            key.site.as_str(),
+            &hosts,
+            key.archived_through.0,
+            if first_seq.is_some() { from } else { to },
+            to,
+        )?;
+    }
     lake.execute(
         "CREATE OR REPLACE TEMP TABLE report_sessions AS
          WITH pieces AS (
@@ -502,34 +486,39 @@ fn prepare_visits(
                     min(received_second) AS first_second, max(received_second) AS last_second
              FROM report_visits WHERE session IS NOT NULL GROUP BY day, host, session
              UNION ALL
-             SELECT day, host, session_id, events, views, first_second, last_second
+             SELECT hour_start // 86400 * 86400, host, session_id, events, views, first_second, last_second
              FROM archive.recent_session_metrics
-             WHERE $1 IS NOT NULL AND batch_end <= $2 AND day >= $3 AND day < $4
-               AND site = $5 AND host IN (SELECT unnest($6::JSON::VARCHAR[]))
+             WHERE $1 IS NOT NULL AND batch_end <= $2 AND hour_start >= $3 AND hour_start < $4
+               AND site = $5 AND host IN (SELECT unnest($6::VARCHAR[]))
          )
          SELECT day, host, session, sum(events)::BIGINT AS events, sum(views)::BIGINT AS views,
                 min(first_second) AS first_second, max(last_second) AS last_second
          FROM pieces GROUP BY day, host, session",
-        duckdb::params![first_seq, key.archived_through.0, from, to, key.site.as_str(), key.hosts_json],
+        duckdb::params![first_seq, key.archived_through.0, from, to, key.site.as_str(), hosts],
     )?;
     Ok(())
 }
 
 fn visit_metrics<'a>(
     lake: &duckdb::Connection,
-    interval: Interval,
-    rolled_up: bool,
+    key: &CacheKey,
+    estimates: bool,
     rows: impl Iterator<Item = &'a Aggregate>,
 ) -> Result<(VisitMetrics, HashMap<i64, Option<DailyVisits>>)> {
+    let interval = key.range.interval;
     let mut daily = HashMap::<_, Option<DailyVisits>>::new();
     if interval == Interval::Day {
-        let mut statement = lake.prepare(
-            "SELECT day, coalesce(visitors, 0), coalesce(visits, 0), duration FROM
-               (SELECT day, count(DISTINCT (host, visitor)) AS visitors
-                FROM report_visits WHERE visitor IS NOT NULL GROUP BY day) v
+        let visitors = if estimates {
+            "SELECT day, visitors FROM report_estimates WHERE day IS NOT NULL"
+        } else {
+            "SELECT day, count(DISTINCT (host, visitor)) AS visitors
+             FROM report_visits WHERE visitor IS NOT NULL GROUP BY day"
+        };
+        let mut statement = lake.prepare(&format!(
+            "SELECT day, coalesce(visitors, 0), coalesce(visits, 0), duration FROM ({visitors}) v
              FULL JOIN (SELECT day, count(*) AS visits, avg(last_second - first_second) AS duration
-                        FROM report_sessions GROUP BY day) s USING (day)",
-        )?;
+                        FROM report_sessions GROUP BY day) s USING (day)"
+        ))?;
         let mut buckets = statement.query([])?;
         while let Some(row) = buckets.next()? {
             daily.insert(
@@ -568,14 +557,29 @@ fn visit_metrics<'a>(
         }
     }
 
-    if rolled_up {
+    if key.rolled_up {
         return Ok((VisitMetrics::default(), daily));
     }
-    let unique_visitors = lake.query_row(
-        "SELECT count(DISTINCT (host, visitor)) FROM report_visits WHERE visitor IS NOT NULL",
-        [],
-        |row| row.get(0),
-    )?;
+    let unique_visitors = if estimates {
+        lake.query_row(
+            "SELECT coalesce(max(visitors), 0) FROM report_estimates WHERE day IS NULL",
+            [],
+            |row| row.get(0),
+        )?
+    } else if interval == Interval::Day && daily.len() <= 1 {
+        // With at most one populated day the daily result is already exact for the range.
+        daily
+            .values()
+            .flatten()
+            .next()
+            .map_or(0, |row| row.unique_visitors)
+    } else {
+        lake.query_row(
+            "SELECT count(DISTINCT (host, visitor)) FROM report_visits WHERE visitor IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )?
+    };
     let (visits, views, bounces, duration): (i64, i64, i64, f64) = lake.query_row(
         "WITH sessions AS (
              SELECT sum(events) AS events, sum(views) AS views, max(last_second) - min(first_second) AS duration
@@ -590,6 +594,7 @@ fn visit_metrics<'a>(
     )?;
     Ok((
         VisitMetrics {
+            approximate_visitors: estimates,
             unique_visitors: Some(unique_visitors),
             total_visits: Some(visits),
             session_pageviews: Some(views),
@@ -612,7 +617,7 @@ mod tests {
 
     #[tokio::test]
     async fn report_queue_bounds_waiters_and_hands_off_slots_in_order() {
-        let service = ReportingService::new();
+        let service = ReportingService::new(false);
         let mut running = Vec::new();
         for _ in 0..REPORT_QUERY_SLOTS {
             running.push(service.acquire_report_slot().await.unwrap());
@@ -640,7 +645,7 @@ mod tests {
 
     #[tokio::test]
     async fn report_queue_timeout_releases_its_place() {
-        let service = ReportingService::new();
+        let service = ReportingService::new(false);
         let _running = service
             .slots
             .acquire_many(REPORT_QUERY_SLOTS as u32)
@@ -652,10 +657,10 @@ mod tests {
 
     #[test]
     fn poisoned_cache_is_bypassed_for_reads_and_writes() {
-        let service = ReportingService::new();
+        let service = ReportingService::new(false);
         let key = || CacheKey {
             site: SiteId::try_from("one".to_owned()).unwrap(),
-            hosts_json: r#"["a.test","b.test"]"#.into(),
+            hosts: serde_json::from_str(r#"["a.test","b.test"]"#).unwrap(),
             range: Range {
                 from: UnixSecond(0),
                 to: UnixSecond(UTC_DAY_SECONDS),
@@ -693,14 +698,13 @@ mod tests {
             "ATTACH ':memory:' AS archive;
              CREATE TABLE archive.events (
                 seq BIGINT, site VARCHAR, host VARCHAR, name VARCHAR,
-                received_second BIGINT, details VARCHAR
+                received_second BIGINT, visitor_id UUID, session_id UBIGINT,
+                received_day DATE GENERATED ALWAYS AS (DATE '1970-01-01' + (received_second // 86400)::INTEGER)
              );
              INSERT INTO archive.events VALUES
-                (1, 'one', 'a.test', 'pageview', 172801, '{\"visitor_id\":\"v1\",\"session_id\":\"s1\"}'),
-                (2, 'one', 'a.test', 'pageview', 172802, '{\"visitor_id\":\"v1\",\"session_id\":\"s1\"}');",
+                (1, 'one', 'a.test', 'pageview', 172801, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1),
+                (2, 'one', 'a.test', 'pageview', 172802, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1);",
         )?;
-        lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("../../sql/schema/event_columns.sql"))?;
         lake.execute_batch(include_str!("../../sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
             &include_str!("../../sql/schema/recent_summary_schema.sql")
@@ -720,12 +724,12 @@ mod tests {
             "CREATE TABLE pending (seq INTEGER, site TEXT, host TEXT, name TEXT,
                                    received_second INTEGER, details TEXT);
              INSERT INTO pending VALUES
-                (3, 'one', 'a.test', 'signup', 172803, '{\"visitor_id\":\"v1\",\"session_id\":\"s1\"}'),
-                (4, 'one', 'a.test', 'signup', 172804, '{\"visitor_id\":\"v2\",\"session_id\":\"s2\"}');",
+                (3, 'one', 'a.test', 'signup', 172803, '{\"visitor_id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"session_id\":1}'),
+                (4, 'one', 'a.test', 'signup', 172804, '{\"visitor_id\":\"bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee\",\"session_id\":2}');",
         )?;
         let key = CacheKey {
             site: SiteId::try_from("one".to_owned())?,
-            hosts_json: r#"["a.test","b.test"]"#.into(),
+            hosts: serde_json::from_str(r#"["a.test","b.test"]"#).unwrap(),
             range: Range {
                 from: UnixSecond(0),
                 to: UnixSecond(3 * UTC_DAY_SECONDS),
@@ -737,27 +741,18 @@ mod tests {
             summary_first_seq: None,
             rolled_up: true,
         };
-        let hosts = [
-            Hostname::try_from("a.test".to_owned())?,
-            Hostname::try_from("b.test".to_owned())?,
-        ];
         let archived = query_archive(&lake, &key)?;
         let filter = PendingScope {
             site: key.site.as_str(),
-            hosts_json: &key.hosts_json,
+            hosts_json: r#"["a.test","b.test"]"#,
             range: key.range,
             archived_through: key.archived_through,
             accepted_through: Sequence(4),
         };
         let tail = query_tail(&local, &filter)?;
         stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
-        prepare_visits(&lake, &key, None, None)?;
-        let (_, daily) = visit_metrics(
-            &lake,
-            Interval::Day,
-            true,
-            archived.counts.iter().chain(&tail),
-        )?;
+        prepare_visits(&lake, &key, false)?;
+        let (_, daily) = visit_metrics(&lake, &key, false, archived.counts.iter().chain(&tail))?;
         let first = daily[&0].unwrap();
         assert_eq!((first.unique_visitors, first.total_visits), (2, 3));
         assert!(daily[&UTC_DAY_SECONDS].is_none());
@@ -766,7 +761,7 @@ mod tests {
 
         let report = summarize(
             key.site.clone(),
-            hosts.to_vec(),
+            key.hosts.clone(),
             key.range,
             true,
             archived.counts.iter(),
@@ -782,39 +777,37 @@ mod tests {
         local.execute("UPDATE pending SET received_second = 5 WHERE seq = 3", [])?;
         let filter = PendingScope {
             site: key.site.as_str(),
-            hosts_json: &key.hosts_json,
+            hosts_json: r#"["a.test","b.test"]"#,
             range: key.range,
             archived_through: key.archived_through,
             accepted_through: Sequence(4),
         };
         let tail = query_tail(&local, &filter)?;
         stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
-        prepare_visits(&lake, &key, None, None)?;
-        let (_, daily) = visit_metrics(
-            &lake,
-            Interval::Day,
-            true,
-            archived.counts.iter().chain(&tail),
-        )?;
+        prepare_visits(&lake, &key, false)?;
+        let (_, daily) = visit_metrics(&lake, &key, false, archived.counts.iter().chain(&tail))?;
         assert!(daily[&0].is_none());
         Ok(())
     }
 
     #[test]
-    fn daily_fragments_merge_with_legacy_rows_and_partial_day_edges() -> Result<()> {
+    fn hourly_fragments_merge_with_raw_rows_and_partial_hour_edges() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
              CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT, name VARCHAR);
-             CREATE TEMP TABLE stage AS SELECT * FROM archive.events LIMIT 0;
+             CREATE TEMP TABLE batch AS SELECT * FROM archive.events LIMIT 0;
              INSERT INTO archive.events VALUES (1,'one','a.test',100,'pageview');
-             INSERT INTO stage VALUES
+             INSERT INTO batch VALUES
                 (2,'one','a.test',200,'pageview'),
                 (3,'one','a.test',300,'signup'),
                 (4,'one','a.test',86401,'pageview'),
                 (5,'one','a.test',86500,'pageview'),
                 (6,'other','b.test',210,'pageview');
-             INSERT INTO archive.events SELECT * FROM stage;",
+             INSERT INTO archive.events SELECT * FROM batch;
+             ALTER TABLE archive.events ADD COLUMN received_day DATE;
+             UPDATE archive.events SET received_day = DATE '1970-01-01' + (received_second // 86400)::INTEGER;
+             ALTER TABLE batch ADD COLUMN visitor_id UUID;",
         )?;
         lake.execute_batch(include_str!("../../sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
@@ -827,7 +820,7 @@ mod tests {
         )?;
         let mut key = CacheKey {
             site: SiteId::try_from("one".to_owned())?,
-            hosts_json: r#"["a.test"]"#.into(),
+            hosts: vec![Hostname::try_from("a.test".to_owned())?],
             range: Range {
                 from: UnixSecond(0),
                 to: UnixSecond(86_450),
@@ -850,6 +843,11 @@ mod tests {
                 }))
         };
         assert_eq!(totals(&key)?, (4, 3));
+        key.range.interval = Interval::Hour;
+        assert_eq!(totals(&key)?, (4, 3));
+        key.range.from = UnixSecond(101);
+        assert_eq!(totals(&key)?, (3, 2));
+        key.range.from = UnixSecond(0);
         key.summary_first_seq = None;
         key.archived_through = Sequence(2);
         assert_eq!(totals(&key)?, (2, 2));
@@ -901,30 +899,26 @@ mod tests {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR);
+             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT,
+                                          name VARCHAR, visitor_id UUID, session_id UBIGINT,
+                received_day DATE GENERATED ALWAYS AS (DATE '1970-01-01' + (received_second // 86400)::INTEGER));
              CREATE TEMP TABLE stats_tail (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR);
              INSERT INTO archive.events VALUES
-                (1, 'one', 'a.test', 10, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s1')),
-                (2, 'one', 'b.test', 10, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s1')),
-                (3, 'one', 'b.test', 20, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s1'));
+                (1, 'one', 'a.test', 10, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1),
+                (2, 'one', 'b.test', 10, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1),
+                (3, 'one', 'b.test', 20, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1);
              INSERT INTO stats_tail VALUES
-                ('a.test', 30, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s1')),
-                ('a.test', 40, 'signup', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s1')),
-                ('a.test', 60, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s2'));",
+                ('a.test', 30, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',1)),
+                ('a.test', 40, 'signup', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',1)),
+                ('a.test', 60, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',2));",
         )?;
         lake.execute_batch(
             &include_str!("../../sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
-        lake.execute_batch(
-            "ALTER TABLE archive.events ADD COLUMN visitor_id UUID;
-             UPDATE archive.events SET visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-                 details = json_merge_patch(details, '{\"visitor_id\":null}') WHERE seq IN (1,2);",
-        )?;
-        lake.execute_batch(include_str!("../../sql/schema/event_columns.sql"))?;
         let mut key = CacheKey {
             site: SiteId::try_from("one".to_owned())?,
-            hosts_json: r#"["a.test"]"#.into(),
+            hosts: vec![Hostname::try_from("a.test".to_owned())?],
             range: Range {
                 from: UnixSecond(0),
                 to: UnixSecond(86_400),
@@ -936,8 +930,8 @@ mod tests {
             summary_first_seq: None,
             rolled_up: false,
         };
-        prepare_visits(&lake, &key, None, None)?;
-        let (selected, daily) = visit_metrics(&lake, Interval::Day, false, std::iter::empty())?;
+        prepare_visits(&lake, &key, false)?;
+        let (selected, daily) = visit_metrics(&lake, &key, false, std::iter::empty())?;
         assert_eq!(selected.unique_visitors, Some(1));
         assert_eq!(selected.total_visits, Some(2));
         assert_eq!(selected.views_per_visit, Some(1.5));
@@ -945,20 +939,20 @@ mod tests {
         assert_eq!(selected.visit_duration_seconds, Some(15.0));
         assert_eq!(daily[&0].unwrap().visit_duration_seconds, Some(15.0));
 
-        key.hosts_json = r#"["a.test","b.test"]"#.into();
-        prepare_visits(&lake, &key, None, None)?;
-        let (all, _) = visit_metrics(&lake, Interval::Day, false, std::iter::empty())?;
+        key.hosts.push(Hostname::try_from("b.test".to_owned())?);
+        prepare_visits(&lake, &key, false)?;
+        let (all, _) = visit_metrics(&lake, &key, false, std::iter::empty())?;
         assert_eq!(all.unique_visitors, Some(2));
         assert_eq!(all.total_visits, Some(3));
 
         lake.execute(
             "INSERT INTO stats_tail VALUES
-                 ('a.test', 86401, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s2'))",
+                 ('a.test', 86401, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',2))",
             [],
         )?;
         key.range.to = UnixSecond(2 * UTC_DAY_SECONDS);
-        prepare_visits(&lake, &key, None, None)?;
-        let (all_days, daily) = visit_metrics(&lake, Interval::Day, false, std::iter::empty())?;
+        prepare_visits(&lake, &key, false)?;
+        let (all_days, daily) = visit_metrics(&lake, &key, false, std::iter::empty())?;
         assert_eq!(all_days.unique_visitors, Some(2));
         assert_eq!(all_days.total_visits, Some(3));
         assert_eq!(daily[&0].unwrap().unique_visitors, 2);
@@ -970,26 +964,12 @@ mod tests {
         );
 
         lake.execute_batch(
-            "CREATE TEMP TABLE stage AS SELECT seq, site, host, received_second, name, details FROM archive.events WHERE seq >= 2;",
-        )?;
-        lake.execute(
-            &metric_sql(include_str!(
-                "../../sql/summaries/recent_session_metrics.sql"
-            )),
-            [3],
-        )?;
-        lake.execute(
-            include_str!("../../sql/summaries/recent_daily_visitors.sql"),
-            [3],
-        )?;
-        lake.execute_batch(
-            "DELETE FROM stage;
-             INSERT INTO stage VALUES
-                (4,'one','a.test',86402,'signup',json_object('session_id','s1')),
-                (5,'one','a.test',86403,'signup',json_object('session_id','custom-only')),
-                (6,'one','a.test',86404,'pageview',json_object('visitor_id','anonymous-session')),
-                (7,'one','b.test',25,'signup',json_object('session_id','s1'));
-             INSERT INTO archive.events BY NAME SELECT * FROM stage WHERE seq > 3;",
+            "CREATE TEMP VIEW batch AS SELECT * FROM archive.events WHERE seq >= 2;
+             INSERT INTO archive.events VALUES
+                (4,'one','a.test',86402,'signup',NULL,1),
+                (5,'one','a.test',86403,'signup',NULL,18446744073709551615),
+                (6,'one','a.test',86404,'pageview','bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee',NULL),
+                (7,'one','b.test',3625,'signup',NULL,1);",
         )?;
         lake.execute(
             &metric_sql(include_str!(
@@ -998,29 +978,34 @@ mod tests {
             [7],
         )?;
         lake.execute(
-            include_str!("../../sql/summaries/recent_daily_visitors.sql"),
+            include_str!("../../sql/summaries/recent_hourly_visitors.sql"),
             [7],
         )?;
-        // Typed-only legacy events can be summarized during a backfill.
-        lake.execute(
-            "INSERT INTO archive.recent_daily_visitors VALUES
-             (0,'one','b.test',3,'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',NULL)",
-            [],
-        )?;
+        crate::sketch::write(&lake, 7)?;
         key.archived_through = Sequence(7);
-        for (start, end) in [(0, 86403), (0, 2 * UTC_DAY_SECONDS), (10, 86403), (10, 26)] {
+        for (start, end) in [
+            (0, 86403),
+            (0, 2 * UTC_DAY_SECONDS),
+            (10, 86403),
+            (10, 26),
+            (10, 7250),
+            (3600, 7200),
+        ] {
             key.range.from = UnixSecond(start);
             key.range.to = UnixSecond(end);
-            let metrics = |first| -> Result<_> {
-                prepare_visits(&lake, &key, first, first)?;
-                let (metrics, daily) =
-                    visit_metrics(&lake, Interval::Day, false, std::iter::empty())?;
+            let mut metrics = |first, estimates| -> Result<_> {
+                key.summary_first_seq = first;
+                prepare_visits(&lake, &key, estimates)?;
+                let (metrics, daily) = visit_metrics(&lake, &key, estimates, std::iter::empty())?;
+                assert_eq!(metrics.approximate_visitors, estimates);
                 Ok((serde_json::to_value(metrics)?, serde_json::to_value(daily)?))
             };
-            assert_eq!(metrics(Some(2))?, metrics(None)?);
+            for estimates in [false, true] {
+                assert_eq!(metrics(Some(2), estimates)?, metrics(None, estimates)?);
+            }
         }
         lake.execute_batch("DELETE FROM report_visits; DELETE FROM report_sessions")?;
-        let (empty, _) = visit_metrics(&lake, Interval::Day, false, std::iter::empty())?;
+        let (empty, _) = visit_metrics(&lake, &key, false, std::iter::empty())?;
         assert_eq!(empty.total_visits, Some(0));
         assert_eq!(empty.bounce_rate, None);
         Ok(())

@@ -27,6 +27,7 @@ const (
 )
 
 type load struct {
+	rich             bool
 	site             string
 	id               int
 	workers          int
@@ -53,6 +54,7 @@ func run() error {
 	events := flag.Int64("events", 10_000_000, "events to archive for the report benchmark (0 skips it)")
 	eventsPerVisitor := flag.Int64("events-per-visitor", 20, "events per synthetic visitor in the report fixture")
 	lookback := flag.Int("lookback-days", 30, "number of UTC days in the historical reports")
+	rich := flag.Bool("rich", false, "populate every breakdown dimension in the report fixture")
 	seedOnly := flag.Bool("seed-only", false, "archive the report fixture and skip report requests")
 	reportsOnly := flag.Bool("reports-only", false, "measure reports against a previously archived fixture")
 	concurrency := flag.String("concurrency", "32,128,512", "comma-separated concurrent POST workers per ingest stage")
@@ -147,12 +149,15 @@ func run() error {
 	fmt.Printf("Populating the history site with %d events using %d workers\n", *events, *seedWorkers)
 	seed, err := runLoad(ctx, client, load{
 		site: "history", id: len(workers) + 2, workers: *seedWorkers,
-		events: *events, eventsPerVisitor: *eventsPerVisitor,
+		events: *events, eventsPerVisitor: *eventsPerVisitor, rich: *rich,
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Printf("  accepted=%d elapsed=%.2fs HTTP_503_retries=%d\n", seed.accepted, seed.elapsed.Seconds(), seed.unavailable)
+	if *rich {
+		fmt.Println("  accepted POST latency", percentiles(seed.latencies))
+	}
 	fmt.Println("Waiting for the SQLite spool to drain into DuckLake")
 	if err := waitForArchive(ctx, *drainTimeout, sequence+*events); err != nil {
 		return err
@@ -189,7 +194,8 @@ func runLoad(ctx context.Context, client *http.Client, phase load) (result, erro
 						r.accepted++
 						if phase.events > 0 {
 							progress.Add(1)
-						} else {
+						}
+						if phase.events == 0 || phase.rich {
 							r.latencies = append(r.latencies, elapsed)
 						}
 						break
@@ -260,14 +266,32 @@ func postEvent(ctx context.Context, client *http.Client, phase load, i int64) (t
 		name = "signup"
 	}
 	id := fmt.Sprintf("%08x-0000-4000-8000-%012x", phase.id, i)
-	body := fmt.Appendf(nil, `{"domain":"%s","url":"https://%s/page/%d","name":"%s","event_id":"%s","session_id":"00000000-0001-4000-8000-%012x","visitor_id":"00000000-0002-4000-8000-%012x"}`,
-		host, host, i%100, name, id, session, session)
+	page := i % 100
+	agent := "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+	if phase.rich {
+		page = (i*197 + session/7) % 1000
+		if signup {
+			name = [...]string{"signup", "purchase", "download", "subscribe"}[i/10%4]
+		}
+		agent = [...]string{agent,
+			"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0",
+		}[session%3]
+	}
+	body := fmt.Appendf(nil, `{"domain":"%s","url":"https://%s/page/%d","name":"%s","event_id":"%s","session_id":%d,"visitor_id":"00000000-0002-4000-8000-%012x"}`,
+		host, host, page, name, id, session, session)
+	if phase.rich {
+		country := [...]string{"DE", "US", "FR", "GB", "JP", "CA", "AU"}[session%7]
+		medium := [...]string{"cpc", "email", "social", "referral", "organic"}[session%5]
+		body = fmt.Appendf(body[:len(body)-1], `,"referrer":"https://partner%d.example/","campaign":{"name":"campaign%d","source":"source%d","medium":"%s","content":"creative%d","term":"term%d"},"location":{"country":"%s","region":"region%d","city":"city%d"}}`,
+			session%41, session%53, session%13, medium, session%29, session%73, country, session%21, session%91)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, collectorURL, bytes.NewReader(body))
 	if err != nil {
 		return 0, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("User-Agent", agent)
 
 	start := time.Now()
 	resp, err := client.Do(req)
@@ -428,11 +452,12 @@ func measureReport(ctx context.Context, client *http.Client, endpoint, report, c
 		return 0, fmt.Errorf("expected %s cache status %q, got %q", report, cache, got)
 	}
 	var payload struct {
-		Events   int64                      `json:"events"`
-		Visitors int64                      `json:"unique_visitors"`
-		Window   int                        `json:"window_seconds"`
-		RolledUp bool                       `json:"rolled_up"`
-		Sections map[string]json.RawMessage `json:"sections"`
+		Approximate bool                       `json:"approximate_visitors"`
+		Events      int64                      `json:"events"`
+		Visitors    int64                      `json:"unique_visitors"`
+		Window      int                        `json:"window_seconds"`
+		RolledUp    bool                       `json:"rolled_up"`
+		Sections    map[string]json.RawMessage `json:"sections"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return 0, fmt.Errorf("decode %s response: %w", report, err)
@@ -443,7 +468,12 @@ func measureReport(ctx context.Context, client *http.Client, endpoint, report, c
 			return 0, fmt.Errorf("expected a realtime report with a positive window")
 		}
 	case "stats":
-		if payload.Events != events || payload.Visitors != visitors || payload.RolledUp {
+		tolerance := int64(0)
+		if payload.Approximate {
+			// Allow three nominal standard errors plus rounding for small fixtures.
+			tolerance = visitors/20 + 1
+		}
+		if payload.Events != events || payload.Visitors < visitors-tolerance || payload.Visitors > visitors+tolerance || payload.RolledUp {
 			return 0, fmt.Errorf("expected %d raw events and %d visitors, got %d events and %d visitors (rolled_up=%t)",
 				events, visitors, payload.Events, payload.Visitors, payload.RolledUp)
 		}

@@ -1,10 +1,5 @@
 INSERT INTO archive.recent_session_pages
-WITH pageviews AS (
-    SELECT received_second // 86400 * 86400 AS day, site, host, seq, path,
-           json_extract_string(details, '$.session_id') AS session_id
-    FROM stage
-    WHERE {is_pageview}
-)
-SELECT day, site, host, $1, session_id, min(seq), arg_min(path, seq), max(seq), arg_max(path, seq)
-FROM pageviews WHERE session_id IS NOT NULL
-GROUP BY day, site, host, session_id;
+SELECT received_second // 3600 * 3600 AS bucket, site, host, $1, session_id,
+       min(seq), arg_min(path, seq), max(seq), arg_max(path, seq)
+FROM batch WHERE {is_pageview} AND session_id IS NOT NULL
+GROUP BY bucket, site, host, session_id;

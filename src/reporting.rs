@@ -120,11 +120,18 @@ const CUSTOM_EVENTS_BUCKET: &str = "events";
 /// Expand internal metric tokens in SQL shared by raw reads, summaries, and retention.
 pub(crate) fn metric_sql(sql: &str) -> String {
     use crate::model::EventName;
-    sql.replace("{is_pageview}", "name = '{pageview_name}'")
-        .replace("{is_custom_event}", "name <> '{pageview_name}'")
-        .replace("{pageview_name}", EventName::PAGEVIEW)
-        .replace("{pageviews_bucket}", PAGEVIEWS_BUCKET)
-        .replace("{custom_events_bucket}", CUSTOM_EVENTS_BUCKET)
+    // Report ranges use Unix seconds [$3, $4). Expose the corresponding
+    // UTC days directly so DuckLake can prune monthly partitions.
+    sql.replace(
+        "{partition_range}",
+        "received_day BETWEEN DATE '1970-01-01' + CAST(floor($3 / 86400) AS INTEGER)
+                        AND DATE '1970-01-01' + CAST(floor(($4 - 1) / 86400) AS INTEGER)",
+    )
+    .replace("{is_pageview}", "name = '{pageview_name}'")
+    .replace("{is_custom_event}", "name <> '{pageview_name}'")
+    .replace("{pageview_name}", EventName::PAGEVIEW)
+    .replace("{pageviews_bucket}", PAGEVIEWS_BUCKET)
+    .replace("{custom_events_bucket}", CUSTOM_EVENTS_BUCKET)
 }
 
 /// Every accepted event contributes to events. Pageviews are the pageview subset,
@@ -143,11 +150,21 @@ impl std::ops::AddAssign for Counts {
 }
 
 impl Range {
-    pub(crate) fn complete_days(self, retained_from: i64) -> (i64, i64) {
-        let start = ((self.from.0 + UTC_DAY_SECONDS - 1) / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
-            .max(retained_from);
-        (start, self.to.0 / UTC_DAY_SECONDS * UTC_DAY_SECONDS)
+    pub(crate) fn complete_hours(self, retained_from: i64) -> (i64, i64) {
+        let hour = Interval::Hour.seconds();
+        let start = self.from.0.max(retained_from);
+        ((start + hour - 1) / hour * hour, self.to.0 / hour * hour)
     }
+}
+
+pub(crate) fn host_list(hosts: &[Hostname]) -> duckdb::types::Value {
+    use duckdb::types::Value;
+    Value::List(
+        hosts
+            .iter()
+            .map(|host| Value::Text(host.as_str().to_owned()))
+            .collect(),
+    )
 }
 
 pub struct SiteScope {
@@ -178,7 +195,6 @@ impl SiteScope {
     fn includes_rollups(
         &self,
         lake: &duckdb::Connection,
-        hosts_json: &str,
         range: Range,
         retention: archive::Retention,
     ) -> Result<bool> {
@@ -190,10 +206,10 @@ impl SiteScope {
             &metric_sql("SELECT min(day), max(day) FROM archive.daily_counts
              WHERE site = $1
                AND day >= $3 AND day < $4 AND dimension IN ('{pageviews_bucket}', '{custom_events_bucket}')
-               AND host IN (SELECT unnest($2::JSON::VARCHAR[]))"),
+               AND host IN (SELECT unnest($2::VARCHAR[]))"),
             duckdb::params![
                 self.site.as_str(),
-                hosts_json,
+                host_list(&self.hosts),
                 start_day,
                 range.to.0,
             ],
@@ -258,7 +274,7 @@ impl<'a> ReportSnapshot<'a> {
 
     pub(crate) fn for_site(&self, scope: SiteScope, range: Range) -> Result<ScopedReport<'_>> {
         let hosts_json = serde_json::to_string(&scope.hosts)?;
-        let rolled_up = scope.includes_rollups(&self.lake, &hosts_json, range, self.retention)?;
+        let rolled_up = scope.includes_rollups(&self.lake, range, self.retention)?;
         Ok(ScopedReport {
             lake: &self.lake,
             scope,
@@ -274,6 +290,19 @@ impl<'a> ReportSnapshot<'a> {
 }
 
 impl ScopedReport<'_> {
+    /// All hourly summaries and the ingest watermark commit atomically.
+    /// A snapshot pinned partway through a batch must use raw rows instead.
+    pub(crate) fn summary_first_seq(&self) -> Result<Option<i64>> {
+        if self.archived > self.accepted {
+            return Ok(None);
+        }
+        Ok(self.lake.query_row(
+            "SELECT min(first_seq) FROM archive.recent_hourly_state",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub(crate) fn pending(&self) -> PendingScope<'_> {
         PendingScope {
             site: self.scope.site.as_str(),

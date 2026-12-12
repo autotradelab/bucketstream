@@ -15,29 +15,27 @@ struct Fixture {
 impl Fixture {
     fn new() -> Result<Self> {
         let lake = duckdb::Connection::open_in_memory()?;
+        lake.execute_batch("ATTACH ':memory:' AS archive")?;
+        crate::archive::create_test_events(&lake)?;
         lake.execute_batch(
-            "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (
-                 seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR, name VARCHAR,
-                 received_second BIGINT, details VARCHAR, visitor_id UUID
-             );
-             CREATE TABLE archive.ingest_commits (last_seq BIGINT);
+            "CREATE TABLE archive.ingest_commits (last_seq BIGINT);
              INSERT INTO archive.ingest_commits VALUES (4);
-             INSERT INTO archive.events VALUES
-                 (1, 'one.test', 'one.test', '/a', 'pageview', 86400, '{\"country\":\"NL\",\"channel\":\"Direct\"}', NULL),
-                 (2, 'one.test', 'www.one.test', '/b', 'pageview', 86401, '{\"country\":\"NL\",\"channel\":\"Direct\"}', NULL),
-                 (3, 'one.test', 'one.test', '/a', 'signup', 86402, NULL, NULL),
-                 (4, 'two.test', 'two.test', '/', 'pageview', 86403, NULL, NULL);",
+             INSERT INTO archive.events (seq, site, host, path, name, received_second, event_id, received_day) VALUES
+                 (1, 'one.test', 'one.test', '/a', 'pageview', 86400, uuid(), DATE '1970-01-02'),
+                 (2, 'one.test', 'www.one.test', '/b', 'pageview', 86401, uuid(), DATE '1970-01-02'),
+                 (3, 'one.test', 'one.test', '/a', 'signup', 86402, uuid(), DATE '1970-01-02'),
+                 (4, 'two.test', 'two.test', '/', 'pageview', 86403, uuid(), DATE '1970-01-02');",
         )?;
         let schema = concat!(
-            include_str!("../../sql/schema/event_columns.sql"),
             include_str!("../../sql/schema/retention_schema.sql"),
             include_str!("../../sql/schema/recent_summary_schema.sql"),
             include_str!("../../sql/schema/recent_breakdown_schema.sql"),
-            include_str!("../../sql/schema/recent_report_scope_schema.sql"),
         )
         .replace(" WITH (data_inlining_row_limit = 10)", "");
         lake.execute_batch(&schema)?;
+        lake.execute_batch(
+            "UPDATE archive.events SET country = 'NL', channel = 'Direct' WHERE seq IN (1, 2)",
+        )?;
 
         let directory =
             std::env::temp_dir().join(format!("bucketstream-report-{}", uuid::Uuid::new_v4()));
@@ -118,7 +116,7 @@ fn assert_dashboard(dashboard: &Dashboard, pageviews: i64, events: i64) -> Resul
 #[test]
 fn dashboard_reconciles_headline_and_breakdowns_when_a_sixth_pageview_arrives() -> Result<()> {
     let fixture = Fixture::new()?;
-    let service = ReportingService::new();
+    let service = ReportingService::new(false);
     let site = &fixture.sites.ordered()[0];
     let range = range("1970-01-02")?;
 
@@ -145,7 +143,7 @@ fn dashboard_reconciles_headline_and_breakdowns_when_a_sixth_pageview_arrives() 
 #[test]
 fn overview_reconciles_site_totals_from_one_snapshot_including_retained_history() -> Result<()> {
     let fixture = Fixture::new()?;
-    let service = ReportingService::new();
+    let service = ReportingService::new(false);
     let sites = fixture.sites.ordered();
     let range = range("1970-01-01")?;
 
@@ -223,4 +221,22 @@ fn assert_overview(reports: &[Stats], expected: [i64; 3]) {
             .sum::<i64>(),
         expected.into_iter().sum::<i64>(),
     );
+}
+
+#[test]
+fn summary_coverage_requires_a_complete_pinned_batch() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut lake = fixture.archive.connection()?;
+    lake.execute_batch("INSERT INTO archive.recent_hourly_state VALUES (1)")?;
+    let mut local = spool::open(&fixture.spool_path)?;
+    let (snapshot, _pending) = ReportSnapshot::pin(&fixture.archive, &mut lake, &mut local)?;
+    let mut scoped = snapshot.for_site(
+        SiteScope::from_site(&fixture.sites.ordered()[0]),
+        range("1970-01-02")?,
+    )?;
+    assert_eq!(scoped.summary_first_seq()?, Some(1));
+    scoped.accepted = crate::model::Sequence(3);
+    scoped.watermark = scoped.accepted;
+    assert_eq!(scoped.summary_first_seq()?, None);
+    Ok(())
 }

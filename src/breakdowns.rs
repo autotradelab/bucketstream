@@ -180,7 +180,7 @@ impl Dimension {
 use crate::reporting::sql::ReportPaths;
 
 fn report_sql(section: Section, measure: Measure, accuracy: VisitorAccuracy) -> String {
-    report_sql_with_page_prefixes(section, measure, accuracy, ReportPaths::All, None)
+    report_sql_with_page_prefixes(section, measure, accuracy, ReportPaths::All)
 }
 
 fn report_sql_with_page_prefixes(
@@ -188,7 +188,6 @@ fn report_sql_with_page_prefixes(
     measure: Measure,
     accuracy: VisitorAccuracy,
     paths: ReportPaths,
-    report_scope_first: Option<i64>,
 ) -> String {
     use Dimension::*;
     let prune_pages = paths != ReportPaths::All;
@@ -248,8 +247,8 @@ fn report_sql_with_page_prefixes(
         };
         dimension_sql.clear();
         dimension_sql.push_str(&format!("page_dimensions AS (
-            SELECT seq, host, day, visitor_id AS visitor, attr[1] AS dimension, attr[2] AS label, attr[3] AS country
-            FROM (SELECT seq, host, day, visitor_id, {projection} AS attr FROM pageviews)
+            SELECT seq, host, bucket, visitor_id AS visitor, attr[1] AS dimension, attr[2] AS label, attr[3] AS country
+            FROM (SELECT seq, host, bucket, visitor_id, {projection} AS attr FROM pageviews)
             WHERE attr[2] IS NOT NULL),"));
     }
     let count = if !visitors {
@@ -272,17 +271,10 @@ fn report_sql_with_page_prefixes(
     } else {
         "pageviews"
     };
-    let daily_count_guard = report_scope_first.map_or_else(String::new, |first| {
-        format!("AND NOT coalesce(seq >= {first} AND day >= $10 AND day < $11, false)")
-    });
-    let daily_counts = if report_scope_first.is_some() {
-        format!(
-            include_str!("sql/reports/breakdown_rolled_event_counts.sql"),
-            custom_events = includes(Events),
-            coverage = includes(Referrers)
-        )
+    let visitor_rank = if visitors {
+        "OR (visitors > 0 AND row_number() OVER (PARTITION BY dimension ORDER BY visitors DESC, label, country) <= $6)"
     } else {
-        String::new()
+        ""
     };
     let short_page_counts = if prune_pages {
         "UNION ALL SELECT 'pages', label, NULL, total, 0 FROM report_short_page_totals"
@@ -298,8 +290,7 @@ fn report_sql_with_page_prefixes(
         include_str!("sql/reports/breakdowns.sql"),
         page_count_guard = page_count_guard,
         short_page_counts = short_page_counts,
-        daily_count_guard = daily_count_guard,
-        daily_counts = daily_counts,
+        visitor_rank = visitor_rank,
         coverage_input = raw_coverage,
         visitor_count = count,
         with_visitors = visitors,
@@ -312,7 +303,7 @@ fn report_sql_with_page_prefixes(
     let columns = paths.pageviews(section == Section::Single(Pages));
     let coverage_columns = if prune_pages {
         "raw_pageview_coverage AS NOT MATERIALIZED (
-            SELECT seq, day, coalesce(typed_attributes.referrer_host_recorded,
+            SELECT seq, bucket, coalesce(typed_attributes.referrer_host_recorded,
                     json_extract_string(details, '$.referrer_host_recorded')) AS referrer_host_recorded
             FROM events WHERE {is_pageview}
         ),"
@@ -329,9 +320,9 @@ const PAGE_PREFIXES_SQL: &str = concat!(
 const ROLLED_PAGE_PREFIXES_SQL: &str = "INSERT INTO report_page_prefix_fragments
      SELECT first_seq, prefix, CASE WHEN $6 THEN 0 ELSE pageviews END,
             pageviews, complete_label, $7 AND has_visitor, $8 AND has_session
-     FROM archive.recent_daily_page_prefixes
-     WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-       AND day >= $3 AND day < $4 AND batch_end >= $9 AND batch_end <= $5";
+     FROM archive.recent_hourly_page_prefixes
+     WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+       AND bucket >= $3 AND bucket < $4 AND batch_end >= $9 AND batch_end <= $5";
 const CREATE_PAGE_PREFIX_FRAGMENTS_SQL: &str = "CREATE TEMP TABLE report_page_prefix_fragments (
         first_seq BIGINT, prefix VARCHAR, total BIGINT, labels BIGINT, complete_label BOOLEAN,
         has_visitor BOOLEAN, has_session_edge BOOLEAN
@@ -367,10 +358,10 @@ static ESTIMATED_SQL: LazyLock<String> =
 
 type SequenceBounds = (Option<i64>, Option<i64>);
 
-struct DailyReportScope {
+struct HourlyReportScope {
     first: i64,
     partial: SequenceBounds,
-    details: SequenceBounds,
+    visitors: SequenceBounds,
     pageviews: i64,
 }
 
@@ -389,30 +380,28 @@ fn sequence_filter(first: i64, bounds: SequenceBounds) -> String {
     }
 }
 
-fn load_daily_report_scope(
+fn load_hourly_report_scope(
     lake: &duckdb::Connection,
     site: &str,
-    hosts: &str,
+    hosts: &duckdb::types::Value,
     range: Range,
     watermark: i64,
-    first_summary: Option<i64>,
+    first: i64,
     complete: (i64, i64),
-) -> Result<Option<DailyReportScope>> {
-    let first: Option<i64> = lake.query_row(
-        "SELECT min(first_seq) FROM archive.recent_report_scope_progress
-         WHERE last_seq = $1 AND ($2 IS NULL OR first_seq >= $2)",
-        duckdb::params![watermark, first_summary],
-        |row| row.get(0),
-    )?;
-    let Some(first) = first else { return Ok(None) };
-    lake.execute(
-        "CREATE TEMP TABLE report_daily_counts AS
-         SELECT name, first_seq, last_seq, first_detail_seq, last_detail_seq, total, recorded,
-                day >= $3 AND day < $4 AS complete
-         FROM archive.recent_daily_report_counts
-         WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-           AND day >= ($5 // 86400) * 86400 AND day < $6
-           AND batch_end >= $7 AND batch_end <= $8",
+) -> Result<HourlyReportScope> {
+    Ok(lake.query_row(
+        "WITH fragments AS (
+             SELECT *, hour_start >= $3 AND hour_start < $4 AS complete
+             FROM archive.recent_hourly_counts
+             WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+               AND hour_start >= ($5 // 3600) * 3600 AND hour_start < $6
+               AND batch_end >= $7 AND batch_end <= $8
+         )
+         SELECT min(first_seq) FILTER (WHERE NOT complete),
+                max(last_seq) FILTER (WHERE NOT complete),
+                min(first_visitor_seq), max(last_visitor_seq),
+                coalesce(sum(pageviews) FILTER (WHERE complete), 0)::BIGINT
+         FROM fragments",
         duckdb::params![
             site,
             hosts,
@@ -423,54 +412,32 @@ fn load_daily_report_scope(
             first,
             watermark
         ],
-    )?;
-    let (partial, details, pageviews) = lake.query_row(
-        "SELECT min(first_seq) FILTER (WHERE NOT complete),
-                max(last_seq) FILTER (WHERE NOT complete),
-                min(first_detail_seq), max(last_detail_seq),
-                coalesce(sum(total) FILTER (WHERE complete AND name = $1), 0)::BIGINT
-         FROM report_daily_counts",
-        [crate::model::EventName::PAGEVIEW],
         |row| {
-            Ok((
-                (row.get(0)?, row.get(1)?),
-                (row.get(2)?, row.get(3)?),
-                row.get(4)?,
-            ))
+            Ok(HourlyReportScope {
+                first,
+                partial: (row.get(0)?, row.get(1)?),
+                visitors: (row.get(2)?, row.get(3)?),
+                pageviews: row.get(4)?,
+            })
         },
-    )?;
-    Ok(Some(DailyReportScope {
-        first,
-        partial,
-        details,
-        pageviews,
-    }))
+    )?)
 }
 
 fn stage_page_shortlist(
     lake: &duckdb::Connection,
     site: &str,
-    hosts: &str,
+    hosts: &duckdb::types::Value,
     watermark: i64,
     complete: (i64, i64),
     coverage_first: i64,
     rank_limit: i64,
 ) -> Result<bool> {
-    let covered: bool = lake.query_row(
-        "SELECT EXISTS(SELECT 1 FROM archive.recent_prefix_shortlist_progress
-                       WHERE last_seq = ?1 AND first_seq <= ?2)",
-        [watermark, coverage_first],
-        |row| row.get(0),
-    )?;
-    if !covered {
-        return Ok(false);
-    }
     lake.execute(
         "CREATE TEMP TABLE report_page_shortlist AS
          SELECT first_seq, prefix, pageviews, has_visitor, has_session
-         FROM archive.recent_daily_prefix_shortlist
-         WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-           AND day >= $3 AND day < $4 AND batch_end >= $5 AND batch_end <= $6",
+         FROM archive.recent_hourly_prefix_shortlist
+         WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+           AND bucket >= $3 AND bucket < $4 AND batch_end >= $5 AND batch_end <= $6",
         duckdb::params![
             site,
             hosts,
@@ -532,71 +499,62 @@ pub(crate) fn compute(
     let ScopedReport {
         lake: snapshot,
         scope,
-        hosts_json,
         range,
-        archived,
-        accepted,
         watermark,
         retention,
         rolled_up,
+        ..
     } = report;
+    let hosts = &crate::reporting::host_list(&scope.hosts);
     let (range, watermark, rolled_up) = (*range, *watermark, *rolled_up);
-    // Summary fragments cover complete committed batches and whole UTC days.
-    let first_summary = if archived <= accepted {
-        snapshot.query_row(
-            "SELECT min(first_seq) FROM archive.recent_breakdown_state",
-            [],
-            |row| row.get::<_, Option<i64>>(0),
-        )?
-    } else {
-        None
-    };
-    let (complete_from, complete_before) = range.complete_days(retention.before);
+    // Summary fragments cover complete committed batches and whole UTC hours.
+    let first_summary = report.summary_first_seq()?;
+    let (complete_from, complete_before) = range.complete_hours(retention.before);
     let sql_timer = crate::metrics::report_sql_timer("breakdowns");
 
     let (section, measure) = selection;
     let wide_pages = range.to.0 - range.from.0 > UTC_DAY_SECONDS
         && matches!(section, Section::All | Section::Single(Dimension::Pages));
-    let daily_scope = if wide_pages && !rolled_up && archived <= accepted {
-        load_daily_report_scope(
+    let hourly_scope = if let Some(first) = first_summary.filter(|_| wide_pages && !rolled_up) {
+        Some(load_hourly_report_scope(
             snapshot,
             scope.site.as_str(),
-            hosts_json,
+            hosts,
             range,
             watermark.0,
-            first_summary,
+            first,
             (complete_from, complete_before),
-        )?
+        )?)
     } else {
         None
     };
     let (visitor_count_accuracy, all_pages_covered) = if rolled_up {
         (VisitorAccuracy::Unavailable, false)
-    } else if let Some(daily) = &daily_scope {
-        let filter = sequence_filter(daily.first, daily.partial);
+    } else if let Some(hourly) = &hourly_scope {
+        let filter = sequence_filter(hourly.first, hourly.partial);
         let uncovered: i64 = snapshot.query_row(
             &metric_sql(&format!(
                 "SELECT (SELECT count(*) FROM archive.events
-                WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-                  AND received_second >= $3 AND received_second < $4 AND seq <= $5
+                WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+                  AND {{partition_range}} AND received_second >= $3 AND received_second < $4 AND seq <= $5
                   AND {{is_pageview}} AND {filter}
                   AND NOT (seq >= $6 AND received_second >= $7 AND received_second < $8))
                   + (SELECT count(*) FROM report_tail WHERE {{is_pageview}})"
             )),
             duckdb::params![
                 scope.site.as_str(),
-                hosts_json,
+                hosts,
                 range.from.0,
                 range.to.0,
                 watermark.0,
-                daily.first,
+                hourly.first,
                 complete_from,
                 complete_before
             ],
             |row| row.get(0),
         )?;
         (
-            VisitorAccuracy::for_pageviews(daily.pageviews + uncovered),
+            VisitorAccuracy::for_pageviews(hourly.pageviews + uncovered),
             uncovered == 0,
         )
     } else {
@@ -604,7 +562,7 @@ pub(crate) fn compute(
             &metric_sql(include_str!("sql/reports/breakdown_pageview_count.sql")),
             duckdb::params![
                 scope.site.as_str(),
-                hosts_json,
+                hosts,
                 range.from.0,
                 range.to.0,
                 watermark.0,
@@ -624,30 +582,16 @@ pub(crate) fn compute(
         // Reserve buffer-manager space for wide Parquet row groups during spills.
         // operator_memory_limit affects only this report connection.
         snapshot.execute_batch("SET operator_memory_limit = '128 MiB';")?;
-        // A recovered or older writer may have advanced the archive without
-        // these summaries. Only use coverage that matches the pinned watermark.
-        let first_prefix = if archived <= accepted {
-            snapshot.query_row(
-                "SELECT min(first_seq) FROM archive.recent_page_prefix_progress
-                 WHERE last_seq = $1 AND ($2 IS NULL OR first_seq >= $2)",
-                duckdb::params![watermark.0, first_summary],
-                |row| row.get::<_, Option<i64>>(0),
-            )?
-        } else {
-            None
-        };
-        let use_shortlist = match (&daily_scope, first_prefix) {
-            (Some(daily), Some(first)) if all_pages_covered && first <= daily.first => {
-                stage_page_shortlist(
-                    snapshot,
-                    scope.site.as_str(),
-                    hosts_json,
-                    watermark.0,
-                    (complete_from, complete_before),
-                    daily.first,
-                    BREAKDOWN_RANK_LIMIT,
-                )?
-            }
+        let use_shortlist = match &hourly_scope {
+            Some(hourly) if all_pages_covered => stage_page_shortlist(
+                snapshot,
+                scope.site.as_str(),
+                hosts,
+                watermark.0,
+                (complete_from, complete_before),
+                hourly.first,
+                BREAKDOWN_RANK_LIMIT,
+            )?,
             _ => false,
         };
         let ranked = if use_shortlist {
@@ -663,12 +607,12 @@ pub(crate) fn compute(
         } else {
             report_paths = ReportPaths::Prefetched;
             snapshot.execute_batch(CREATE_PAGE_PREFIX_FRAGMENTS_SQL)?;
-            if let Some(first) = first_prefix {
+            if let Some(first) = first_summary {
                 snapshot.execute(
                     ROLLED_PAGE_PREFIXES_SQL,
                     duckdb::params![
                         scope.site.as_str(),
-                        hosts_json,
+                        hosts,
                         complete_from,
                         complete_before,
                         watermark.0,
@@ -680,17 +624,17 @@ pub(crate) fn compute(
                 )?;
             }
             let batches = {
-                let sequence_guard = match (&daily_scope, first_prefix) {
-                    (Some(daily), Some(first)) => {
-                        let filter = sequence_filter(first.max(daily.first), daily.partial);
+                let sequence_guard = match &hourly_scope {
+                    Some(hourly) => {
+                        let filter = sequence_filter(hourly.first, hourly.partial);
                         format!("AND {filter}")
                     }
                     _ => String::new(),
                 };
                 let mut query = snapshot.prepare(
                     &metric_sql(&format!("SELECT DISTINCT (seq - 1) // $6 AS batch FROM archive.events
-                     WHERE site = $1 AND host IN (SELECT unnest($2::JSON::VARCHAR[]))
-                       AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND {{is_pageview}}
+                     WHERE site = $1 AND host IN (SELECT unnest($2::VARCHAR[]))
+                       AND {{partition_range}} AND received_second >= $3 AND received_second < $4 AND seq <= $5 AND {{is_pageview}}
                        AND NOT coalesce(seq >= $7 AND received_second >= $8 AND received_second < $9, false)
                        {sequence_guard}
                      UNION
@@ -701,12 +645,12 @@ pub(crate) fn compute(
                     .query_map(
                         duckdb::params![
                             scope.site.as_str(),
-                            hosts_json,
+                            hosts,
                             range.from.0,
                             range.to.0,
                             watermark.0,
                             PAGE_PREFIX_BATCH_SIZE,
-                            first_prefix,
+                            first_summary,
                             complete_from,
                             complete_before,
                         ],
@@ -720,7 +664,7 @@ pub(crate) fn compute(
                 let last = first.saturating_add(PAGE_PREFIX_BATCH_SIZE - 1);
                 fragment.execute(duckdb::params![
                     scope.site.as_str(),
-                    hosts_json,
+                    hosts,
                     range.from.0,
                     range.to.0,
                     watermark.0,
@@ -731,7 +675,7 @@ pub(crate) fn compute(
                     first,
                     last,
                     !definitions.is_empty(),
-                    first_prefix,
+                    first_summary,
                 ])?;
             }
 
@@ -742,7 +686,7 @@ pub(crate) fn compute(
                 PAGE_PREFIXES_SQL,
                 duckdb::params![
                     scope.site.as_str(),
-                    hosts_json,
+                    hosts,
                     range.from.0,
                     range.to.0,
                     watermark.0,
@@ -773,7 +717,7 @@ pub(crate) fn compute(
             for first in ranked_batches {
                 paths.execute(duckdb::params![
                     scope.site.as_str(),
-                    hosts_json,
+                    hosts,
                     range.from.0,
                     range.to.0,
                     watermark.0,
@@ -794,9 +738,14 @@ pub(crate) fn compute(
         };
         // The shortlist supplies exact page counts. The scoped scan keeps all
         // telemetry and uncovered rows, plus any paths the fallback prefetched.
-        let archive_filter = if let Some(daily) = &daily_scope {
-            let bounds = merge_bounds(merge_bounds(daily.partial, daily.details), ranked);
-            format!(" WHERE {}", sequence_filter(daily.first, bounds))
+        let archive_filter = if let Some(hourly) = &hourly_scope {
+            let bounds = merge_bounds(hourly.partial, ranked);
+            let bounds = if measure == Measure::Visitors {
+                merge_bounds(bounds, hourly.visitors)
+            } else {
+                bounds
+            };
+            format!(" WHERE {}", sequence_filter(hourly.first, bounds))
         } else {
             String::new()
         };
@@ -813,7 +762,6 @@ pub(crate) fn compute(
                 measure,
                 visitor_count_accuracy,
                 report_paths,
-                daily_scope.as_ref().map(|daily| daily.first),
             );
             &scoped
         } else if section == Section::All && measure == Measure::Visitors {
@@ -825,7 +773,7 @@ pub(crate) fn compute(
         let mut statement = snapshot.prepare(sql)?;
         let mut rows = statement.query(duckdb::params![
             scope.site.as_str(),
-            hosts_json,
+            hosts,
             range.from.0,
             range.to.0,
             watermark.0,
@@ -879,6 +827,16 @@ pub(crate) fn compute(
 
 #[cfg(test)]
 mod tests {
+    fn host_filter(names: &[&str]) -> duckdb::types::Value {
+        use duckdb::types::Value;
+        Value::List(
+            names
+                .iter()
+                .map(|name| Value::Text((*name).to_owned()))
+                .collect(),
+        )
+    }
+
     use super::*;
 
     #[test]
@@ -895,8 +853,8 @@ mod tests {
         )?;
         lake.execute_batch(
             "CREATE TEMP VIEW page_prefix_events AS
-             SELECT seq, 'one' AS site, 'a.test' AS host, 0::BIGINT AS day, path,
-                    'pageview' AS name, NULL::VARCHAR AS visitor, NULL::VARCHAR AS session_id
+             SELECT seq, 'one' AS site, 'a.test' AS host, 0::BIGINT AS bucket, path,
+                    'pageview' AS name, NULL::UUID AS visitor, NULL::VARCHAR AS session_id
              FROM (VALUES (1, '/0123456789abcde'), (2, '/0123456789abcde'),
                           (3, '/0123456789abcde-extra')) t(seq,path)",
         )?;
@@ -910,9 +868,9 @@ mod tests {
         lake.execute_batch(include_str!("sql/summaries/store_page_prefixes.sql"))?;
         lake.execute_batch(include_str!("sql/summaries/recent_prefix_shortlist.sql"))?;
         let totals: (i64, i64, bool) = lake.query_row(
-            "SELECT (SELECT pageviews FROM archive.recent_daily_prefix_shortlist WHERE prefix IS NOT NULL),
-                    (SELECT pageviews FROM archive.recent_daily_prefix_shortlist WHERE prefix IS NULL),
-                    (SELECT complete_label FROM archive.recent_daily_page_prefixes)",
+            "SELECT (SELECT pageviews FROM archive.recent_hourly_prefix_shortlist WHERE prefix IS NOT NULL),
+                    (SELECT pageviews FROM archive.recent_hourly_prefix_shortlist WHERE prefix IS NULL),
+                    (SELECT complete_label FROM archive.recent_hourly_page_prefixes)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
@@ -921,7 +879,7 @@ mod tests {
     }
 
     #[test]
-    fn shortlist_rejects_ties_identity_paths_and_stale_coverage() -> Result<()> {
+    fn shortlist_rejects_ties_and_identity_paths() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
@@ -929,69 +887,81 @@ mod tests {
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
-            "INSERT INTO archive.recent_prefix_shortlist_progress VALUES (1, 20);
-             INSERT INTO archive.recent_daily_prefix_shortlist VALUES
+            "INSERT INTO archive.recent_hourly_prefix_shortlist VALUES
                (0,'one','a.test',1,10,'/alpha',8,false,false),
                (0,'one','a.test',1,10,'/beta',5,false,false),
                (0,'one','a.test',1,10,NULL,1,false,false),
                (86400,'one','a.test',1,20,NULL,2,false,false);",
         )?;
         let shortlist = |watermark| {
-            stage_page_shortlist(&lake, "one", r#"["a.test"]"#, watermark, (0, 172800), 1, 2)
+            stage_page_shortlist(
+                &lake,
+                "one",
+                &host_filter(&["a.test"]),
+                watermark,
+                (0, 172800),
+                1,
+                2,
+            )
         };
-        assert!(!shortlist(21)?);
+        assert!(!shortlist(9)?);
         assert!(shortlist(20)?);
         lake.execute_batch("DROP TABLE report_page_shortlist")?;
         // Individually both fragments are below the cutoff, but together they tie it.
         lake.execute_batch(
-            "UPDATE archive.recent_daily_prefix_shortlist SET pageviews = 4 WHERE day = 86400",
+            "UPDATE archive.recent_hourly_prefix_shortlist SET pageviews = 4 WHERE bucket = 86400",
         )?;
         assert!(!shortlist(20)?);
         lake.execute_batch(
-            "UPDATE archive.recent_daily_prefix_shortlist SET pageviews = 2, has_visitor = true
-             WHERE day = 86400",
+            "UPDATE archive.recent_hourly_prefix_shortlist SET pageviews = 2, has_visitor = true
+             WHERE bucket = 86400",
         )?;
         assert!(!shortlist(20)?);
         lake.execute_batch(
-            "UPDATE archive.recent_daily_prefix_shortlist SET has_visitor = false, has_session = true
-             WHERE day = 86400",
+            "UPDATE archive.recent_hourly_prefix_shortlist SET has_visitor = false, has_session = true
+             WHERE bucket = 86400",
         )?;
         assert!(!shortlist(20)?);
         Ok(())
     }
 
     #[test]
-    fn daily_report_scope_keeps_partial_days_and_checks_the_watermark() -> Result<()> {
+    fn hourly_report_scope_keeps_partial_hours_and_checks_the_watermark() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
-            &include_str!("sql/schema/recent_report_scope_schema.sql")
+            &include_str!("sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
-            "INSERT INTO archive.recent_report_scope_progress VALUES (5, 23);
-             INSERT INTO archive.recent_daily_report_counts VALUES
-                (0,'one','a.test','pageview',8,5,8,NULL,NULL,4,0),
-                (86400,'one','a.test','pageview',18,9,18,11,15,10,2),
-                (86400,'one','b.test','pageview',18,9,18,9,18,50,5),
-                (172800,'one','a.test','pageview',23,20,23,NULL,NULL,4,0);",
+            "INSERT INTO archive.recent_hourly_counts VALUES
+                (0,'one','a.test',8,4,4,5,8,NULL,NULL),
+                (3600,'one','a.test',18,10,6,9,18,11,15),
+                (3600,'one','b.test',18,50,50,9,18,9,18),
+                (7200,'one','a.test',23,4,4,20,23,NULL,NULL);",
         )?;
         let range = serde_json::from_str::<crate::reporting::ReportQuery>(
-            r#"{"from":"1970-01-01T00:01:00Z","to":"1970-01-03T00:01:00Z"}"#,
+            r#"{"from":"1970-01-01T00:01:00Z","to":"1970-01-01T02:01:00Z"}"#,
         )?
         .range()
         .unwrap();
-        let complete = (86_400, 172_800);
-        assert!(
-            load_daily_report_scope(&lake, "one", r#"["a.test"]"#, range, 22, None, complete,)?
-                .is_none()
-        );
-        let scope =
-            load_daily_report_scope(&lake, "one", r#"["a.test"]"#, range, 23, None, complete)?
-                .expect("scope covers the pinned archive");
-        assert_eq!(scope.pageviews, 10);
+        let complete = range.complete_hours(0);
+        let scope_at = |watermark| {
+            load_hourly_report_scope(
+                &lake,
+                "one",
+                &host_filter(&["a.test"]),
+                range,
+                watermark,
+                5,
+                complete,
+            )
+        };
+        assert_eq!(scope_at(22)?.partial, (Some(5), Some(8)));
+        let scope = scope_at(23)?;
+        assert_eq!(scope.pageviews, 6);
         assert_eq!(scope.partial, (Some(5), Some(23)));
-        assert_eq!(scope.details, (Some(11), Some(15)));
+        assert_eq!(scope.visitors, (Some(11), Some(15)));
         assert_eq!(
             sequence_filter(scope.first, scope.partial),
             "(seq < 5 OR seq BETWEEN 5 AND 23)"
@@ -1000,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn threshold_uses_scoped_whole_days_raw_edges_and_pending_pageviews() -> Result<()> {
+    fn threshold_uses_scoped_whole_hours_raw_edges_and_pending_pageviews() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
@@ -1008,25 +978,25 @@ mod tests {
              CREATE TEMP TABLE report_tail (name VARCHAR);
              INSERT INTO archive.events VALUES
                  (1,'one','a.test',200,'pageview'), (2,'one','a.test',201,'pageview'),
-                 (3,'one','a.test',86401,'pageview'), (4,'one','a.test',86410,'pageview'),
-                 (5,'one','b.test',86401,'pageview'), (6,'other','a.test',86401,'pageview'),
-                 (7,'one','a.test',86401,'signup'), (9,'one','a.test',86401,'pageview');",
+                 (3,'one','a.test',3601,'pageview'), (4,'one','a.test',3610,'pageview'),
+                 (5,'one','b.test',3601,'pageview'), (6,'other','a.test',3601,'pageview'),
+                 (7,'one','a.test',3601,'signup'), (9,'one','a.test',3601,'pageview');
+             ALTER TABLE archive.events ADD COLUMN received_day DATE DEFAULT DATE '1970-01-01';",
         )?;
         lake.execute_batch(
-            &include_str!("sql/schema/recent_breakdown_schema.sql")
+            &include_str!("sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
-            "INSERT INTO archive.recent_daily_breakdowns VALUES
-                 (0,'one','a.test',2,'_referrer_total','pageview',NULL,249997),
-                 (0,'one','a.test',2,'pages','/',NULL,249997),
-                 (0,'one','a.test',9,'_referrer_total','pageview',NULL,100);
+            "INSERT INTO archive.recent_hourly_counts VALUES
+                 (0,'one','a.test',2,300000,249997,2,2,NULL,NULL),
+                 (0,'one','a.test',9,100,100,9,9,NULL,NULL);
              INSERT INTO report_tail VALUES ('signup');",
         )?;
         let count = |first: Option<i64>| -> duckdb::Result<i64> {
             lake.query_row(
                 &metric_sql(include_str!("sql/reports/breakdown_pageview_count.sql")),
-                duckdb::params!["one", r#"["a.test"]"#, 0, 86410, 8, first, 0, 86400],
+                duckdb::params!["one", &host_filter(&["a.test"]), 0, 3610, 8, first, 0, 3600],
                 |row| row.get(0),
             )
         };
@@ -1042,50 +1012,55 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn breakdown_fragments_preserve_distinct_visitors_and_session_edges() -> Result<()> {
-        let lake = duckdb::Connection::open_in_memory()?;
+    fn archive_fixture(lake: &duckdb::Connection) -> Result<()> {
         lake.execute_batch(
             "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR,
+             CREATE TEMP TABLE fixture (seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR,
                 name VARCHAR, received_second BIGINT, details VARCHAR);
-             CREATE TEMP TABLE stage AS SELECT * FROM archive.events LIMIT 0;
-             CREATE TEMP TABLE report_tail AS SELECT seq,site,host,path,name,details FROM archive.events;
-             INSERT INTO archive.events VALUES
-                (1,'one','example.com','/legacy','pageview',100,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s'));
-             INSERT INTO stage VALUES
-                (2,'one','example.com','/shared','pageview',150,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s','source','Direct')),
-                (3,'one','example.com','/shared','pageview',86401,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s','source','Direct')),
-                (4,'one','example.com','/edge','pageview',86410,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
-                (5,'one','example.com','/outside','pageview',86500,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
-                (6,'one','example.com','/edge','signup',86415,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s')),
-                (7,'other','other.test','/private','pageview',100,NULL),
-                (9,'one','alias.test','/shared','pageview',150,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')),
-                (10,'one','alias.test','/shared','pageview',151,NULL);
-             INSERT INTO archive.events SELECT * FROM stage;
-             INSERT INTO report_tail VALUES
-                (8,'one','example.com','/pending','pageview',json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','s'));",
+             CREATE TEMP TABLE report_tail (seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);",
         )?;
-        // A typed row, legacy JSON rows and the pending row share a visitor.
-        lake.execute_batch(
-            "ALTER TABLE archive.events ADD COLUMN visitor_id UUID;
-             UPDATE archive.events SET visitor_id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-                 details = json_merge_patch(details, '{\"visitor_id\":null}') WHERE seq IN (2,9);",
-        )?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
         lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
         lake.execute_batch(
             &include_str!("sql/schema/recent_breakdown_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
+        Ok(())
+    }
+
+    fn ingest_fixture(lake: &duckdb::Connection) -> Result<()> {
+        lake.execute_batch("CREATE TEMP TABLE stage AS SELECT *, uuid() AS event_id FROM fixture")?;
+        lake.execute_batch(include_str!("sql/ingest/archive_events.sql"))?;
+        lake.execute_batch("CREATE TABLE archive.events AS SELECT * FROM batch")?;
+        Ok(())
+    }
+
+    #[test]
+    fn breakdown_fragments_preserve_distinct_visitors_and_session_edges() -> Result<()> {
+        let lake = duckdb::Connection::open_in_memory()?;
+        archive_fixture(&lake)?;
+        lake.execute_batch(
+            "INSERT INTO fixture VALUES
+                (1,'one','example.com','/first','pageview',100,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1')),
+                (2,'one','example.com','/shared','pageview',150,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1','source','Direct')),
+                (3,'one','example.com','/shared','pageview',86401,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1','source','Direct')),
+                (4,'one','example.com','/edge','pageview',86410,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1')),
+                (5,'one','example.com','/outside','pageview',86500,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1')),
+                (6,'one','example.com','/edge','signup',86415,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1')),
+                (7,'other','other.test','/private','pageview',100,NULL),
+                (9,'one','alias.test','/shared','pageview',150,json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')),
+                (10,'one','alias.test','/shared','pageview',151,NULL);
+             INSERT INTO report_tail VALUES
+                (8,'example.com','/pending','pageview',json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id','1'));",
+        )?;
+        ingest_fixture(&lake)?;
         let counts_sql = &crate::reporting::sql::summary_counts(
             include_str!("sql/summaries/recent_breakdown_events.sql"),
             include_str!("sql/summaries/recent_breakdown_counts.sql"),
         );
         for (start, end) in [(2_i64, 3_i64), (4, 10)] {
-            lake.execute("DELETE FROM stage", [])?;
+            lake.execute("DELETE FROM batch", [])?;
             lake.execute(
-                "INSERT INTO stage SELECT seq,site,host,path,name,received_second,details FROM archive.events WHERE seq BETWEEN ? AND ?",
+                "INSERT INTO batch SELECT * FROM archive.events WHERE seq BETWEEN ? AND ?",
                 [start, end],
             )?;
             lake.execute(counts_sql, [end])?;
@@ -1098,7 +1073,7 @@ mod tests {
             let mut query = lake.prepare(sql)?;
             let mut rows = query.query(duckdb::params![
                 "one",
-                r#"["example.com","alias.test"]"#,
+                &host_filter(&["example.com", "alias.test"]),
                 0_i64,
                 end,
                 10_i64,
@@ -1159,7 +1134,7 @@ mod tests {
                 (4, Some(2))
             );
             for (dimension, label) in [
-                ("entry_pages", "/legacy"),
+                ("entry_pages", "/first"),
                 ("exit_pages", "/pending"),
                 ("events", "signup"),
             ] {
@@ -1174,39 +1149,29 @@ mod tests {
     #[test]
     fn prefix_pruning_preserves_count_ties_and_visitor_rankings() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
+        archive_fixture(&lake)?;
         lake.execute_batch(
-            "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR,
-                name VARCHAR, received_second BIGINT, details VARCHAR, visitor_id UUID);
-             CREATE TEMP TABLE report_tail (seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);
-             INSERT INTO archive.events
-             SELECT seq, 'one', 'a.test', path, 'pageview', 100, details, NULL
+            "INSERT INTO fixture
+             SELECT seq, 'one', 'a.test', path, 'pageview', 100, details
              FROM (VALUES
                 (1, '/aaa', NULL), (2, '/aaa', NULL),
                 (3, '/bbb', NULL), (4, '/bbb', NULL),
                 (5, '/ccccccccccccccc-one', NULL), (6, '/ccccccccccccccc-two', NULL),
-                (7, '/zz-visitor', '{\"visitor_id\":\"v1\",\"session_id\":\"s1\"}'),
-                (8, '/zz-visitor', '{\"visitor_id\":\"v2\",\"session_id\":\"s2\"}'),
+                (7, '/zz-visitor', '{\"visitor_id\":\"00000000-0000-0000-0000-000000000001\",\"session_id\":\"1\"}'),
+                (8, '/zz-visitor', '{\"visitor_id\":\"00000000-0000-0000-0000-000000000002\",\"session_id\":\"2\"}'),
                 (9, '/discard', NULL), (10, '/ddddddddddddddd-later', NULL)
              ) t(seq, path, details);
-             INSERT INTO report_tail VALUES (11,'a.test','/pending','pageview','{\"visitor_id\":\"v3\",\"session_id\":\"s1\"}');",
+             INSERT INTO report_tail VALUES (12,'a.test','/pending','signup',NULL), (11,'a.test','/pending','pageview','{\"visitor_id\":\"00000000-0000-0000-0000-000000000003\",\"session_id\":\"1\"}');",
         )?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
-        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
-        lake.execute_batch(
-            &include_str!("sql/schema/recent_breakdown_schema.sql")
-                .replace(" WITH (data_inlining_row_limit = 10)", ""),
-        )?;
-
+        ingest_fixture(&lake)?;
         lake.execute_batch(
             &include_str!("sql/schema/recent_page_prefix_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(
             "CREATE TEMP VIEW page_prefix_events AS
-             SELECT seq,site,host,0::BIGINT AS day,path,name,
-                    json_extract_string(details,'$.visitor_id') AS visitor,
-                    json_extract_string(details,'$.session_id') AS session_id
+             SELECT seq,site,host,0::BIGINT AS bucket,path,name,
+                    visitor_id AS visitor, session_id
              FROM archive.events",
         )?;
         lake.execute(
@@ -1225,7 +1190,7 @@ mod tests {
             let mut query = lake.prepare(sql)?;
             let mut rows = query.query(duckdb::params![
                 "one",
-                r#"["a.test"]"#,
+                &host_filter(&["a.test"]),
                 0_i64,
                 172800_i64,
                 10_i64,
@@ -1261,7 +1226,7 @@ mod tests {
                     ROLLED_PAGE_PREFIXES_SQL,
                     duckdb::params![
                         "one",
-                        r#"["a.test"]"#,
+                        &host_filter(&["a.test"]),
                         0_i64,
                         172800_i64,
                         10_i64,
@@ -1272,12 +1237,12 @@ mod tests {
                     ],
                 )?;
             }
-            for (first, last) in [(1_i64, 5_i64), (6, 11)] {
+            for (first, last) in [(1_i64, 5_i64), (6, 12)] {
                 lake.execute(
                     &metric_sql(&PAGE_PREFIX_FRAGMENT_SQL),
                     duckdb::params![
                         "one",
-                        r#"["a.test"]"#,
+                        &host_filter(&["a.test"]),
                         0_i64,
                         172800_i64,
                         10_i64,
@@ -1296,7 +1261,7 @@ mod tests {
                 PAGE_PREFIXES_SQL,
                 duckdb::params![
                     "one",
-                    r#"["a.test"]"#,
+                    &host_filter(&["a.test"]),
                     0_i64,
                     172800_i64,
                     10_i64,
@@ -1321,7 +1286,7 @@ mod tests {
                 &metric_sql(&RANKED_EVENT_PATHS_SQL),
                 duckdb::params![
                     "one",
-                    r#"["a.test"]"#,
+                    &host_filter(&["a.test"]),
                     0_i64,
                     172800_i64,
                     10_i64,
@@ -1347,13 +1312,12 @@ mod tests {
                     measure,
                     VisitorAccuracy::Estimated,
                     ReportPaths::Prefetched,
-                    None,
                 );
                 assert_eq!(read(&pruned)?, read(&plain)?, "{section:?} {measure:?}");
             }
         }
         lake.execute_batch(
-            "DELETE FROM report_tail;
+            "DELETE FROM report_tail WHERE name = 'pageview';
              DROP TABLE report_ranked_event_paths;
              DROP TABLE report_short_page_totals;
              CREATE TEMP TABLE report_short_page_totals AS
@@ -1368,7 +1332,6 @@ mod tests {
                     measure,
                     VisitorAccuracy::Estimated,
                     ReportPaths::Shortlist,
-                    None,
                 );
                 assert_eq!(
                     read(&shortlisted)?,
@@ -1383,23 +1346,14 @@ mod tests {
     #[test]
     fn referrer_counts_and_partial_coverage_survive_rollups() -> Result<()> {
         let lake = duckdb::Connection::open_in_memory()?;
+        archive_fixture(&lake)?;
         lake.execute_batch(
-            "ATTACH ':memory:' AS archive;
-             CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, path VARCHAR,
-                name VARCHAR, received_second BIGINT, details VARCHAR);
-             CREATE TEMP TABLE report_tail AS SELECT seq,site,host,path,name,details FROM archive.events;
-             INSERT INTO archive.events VALUES
+            "INSERT INTO fixture VALUES
                 (1,'one','example.com','/','pageview',1,'{\"source\":\"Google\",\"referrer_host\":\"www.google.de\",\"referrer_host_recorded\":true}'),
                 (2,'one','example.com','/','pageview',2,'{\"source\":\"Direct\",\"referrer_host_recorded\":true}'),
                 (3,'one','example.com','/','pageview',3,'{\"source\":\"Google\"}');"
         )?;
-        lake.execute_batch("ALTER TABLE archive.events ADD COLUMN visitor_id UUID")?;
-        lake.execute_batch(include_str!("sql/schema/event_columns.sql"))?;
-        lake.execute_batch(include_str!("sql/schema/retention_schema.sql"))?;
-        lake.execute_batch(
-            &include_str!("sql/schema/recent_breakdown_schema.sql")
-                .replace(" WITH (data_inlining_row_limit = 10)", ""),
-        )?;
+        ingest_fixture(&lake)?;
         // A historical rollup has pageview totals but no referrer coverage metadata.
         lake.execute_batch(
             "INSERT INTO archive.daily_counts VALUES
@@ -1410,7 +1364,7 @@ mod tests {
             let mut statement = lake.prepare(VisitorAccuracy::Exact.sql())?;
             let mut rows = statement.query(duckdb::params![
                 "one",
-                r#"["example.com"]"#,
+                &host_filter(&["example.com"]),
                 0_i64,
                 86400_i64,
                 3_i64,
@@ -1453,7 +1407,7 @@ mod tests {
         let rows = statement.query_map(
             duckdb::params![
                 "one",
-                r#"["example.com"]"#,
+                &host_filter(&["example.com"]),
                 0_i64,
                 86400_i64,
                 3_i64,

@@ -27,6 +27,8 @@ backup needs to be established.
 
 ## Upgrade an existing deployment
 
+**Archive format change.** For a pre-hourly archive, drain the previous writer using its original version. Preserve its data directory and S3 objects. Use a fresh data directory and a new S3 archive prefix for this release. There is no automatic conversion. The following storage instructions apply only to deployments already using the new schema.
+
 The local SQLite spool may contain accepted events that the writer has
 yet to archive. Verify that the backlog has drained before switching.
 
