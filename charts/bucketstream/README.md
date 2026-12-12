@@ -47,12 +47,13 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
 4. Copy `values-production.example.yaml` to your deployment repo and replace the
    image tag, bucket, ingress class, and hostnames. Provision DNS and TLS secrets
    using your cluster's normal certificate process. Protect the entire dashboard
-   hostname with your ingress authentication or access gateway before enabling its
+   hostname with your own authentication and authorization, such as OAuth2 Proxy
+   or Cloudflare Access, before enabling its
    ingress. Restrict direct access to the dashboard Service and Pod port to the
    gateway and trusted operators. Bucketstream has no application-level dashboard authentication.
-   Collector traffic must remain anonymous. Disable shared caching on report APIs.
-   Site administration defaults to disabled; if enabled, all dashboard users can
-   create sites, so restrict access to administrators.
+   Leave event collection accessible to site visitors. Disable shared caching on
+   report APIs. Site administration defaults to disabled. Enable it only if
+   everyone who can reach the admin API is authorized to administer sites.
 
    For the built-in Traefik JWT middleware, enable both `dashboard.ingress.enabled`
    and `dashboard.access.enabled`. Set `dashboard.ingress.className` to your
@@ -79,6 +80,12 @@ and `bucketstream-bucketstream-dashboard:80` (target 8081). You can route to the
 with your existing Gateway or ingress configuration instead of enabling chart
 ingresses. Default values expose neither service outside the cluster.
 
+When enabled, the collector ingress matches only the exact paths `/api/event`
+and `/tracker.js`. Set `collector.ingress.serveTracker: false` if you host the
+script on your website or CDN and set its `data-endpoint` to the collector's
+public `/api/event` URL. Apply the same path restrictions to any custom ingress
+or gateway. Health probes stay on the internal collector listener.
+
 `sites: [example.com, app.example.com]` creates a site for each hostname when the S3 manifest is missing. Each canonical hostname becomes its site ID. Existing manifests retain their stored IDs. After first startup, set `autoSetup: false`; add sites using
 the protected dashboard with `siteAdmin: true`, or manage the manifest separately
 and restart the pod to reload it. List application subdomains separately. The bare hostname also covers its `www` alias.
@@ -102,11 +109,14 @@ Collector rate limiting is off by default. To enable it, configure trusted proxy
 
 ```sh
 kubectl -n bucketstream rollout status statefulset/bucketstream-bucketstream
-curl -fsS https://collect.example.com/readyz
 curl -fsS https://collect.example.com/api/event \
   -H 'Content-Type: application/json' \
   -d '{"domain":"example.com","name":"deployment_check","url":"https://example.com/"}'
 ```
+
+From outside the cluster, verify that the collector hostname rejects
+`/healthz`, `/readyz`, `/metrics`, and dashboard API requests. Use the
+StatefulSet rollout status to check pod readiness.
 
 Open the protected dashboard and verify the event, then verify historical totals
 after an archive tick. During the pilot, delete the pod normally and confirm

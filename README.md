@@ -12,6 +12,13 @@ The API needs no persistent volume. It acknowledges events locally. By default, 
 
 ## Try it locally
 
+> [!IMPORTANT]
+> The Compose demos bind to localhost. Bucketstream has no built-in dashboard authentication.
+> For remote dashboard access, configure your own authentication and authorization with an access
+> gateway such as OAuth2 Proxy or Cloudflare Access, and block direct access to the dashboard service.
+> Keep health probes and metrics private. The public HTTPS collector needs only `/api/event` and,
+> if Bucketstream hosts your browser tracker, `/tracker.js`. [Deployment security](docs/deployment.md#expose-the-listeners)
+
 From the repository root, start the RustFS demo and send a pageview for the seeded example site.
 
 ```sh
@@ -140,7 +147,7 @@ AWS_SECRET_ACCESS_KEY=your-hetzner-secret-key
 
 ### 2. Start Bucketstream
 
-Use the [included Hetzner Compose file](compose.hetzner.yaml). Both ports bind to loopback. Dashboard users can add sites and edit goals and funnels by default. Set `BUCKETSTREAM_SITE_ADMIN=false` in `.env.hetzner` to disable those changes.
+Use the [included Hetzner Compose file](compose.hetzner.yaml). Both ports bind to loopback. Site administration is disabled by default. Set `BUCKETSTREAM_SITE_ADMIN=true` in `.env.hetzner` only if all dashboard users are authorized to add sites and edit goals and funnels.
 
 The complete PoC below is also available as `compose.hetzner.yaml` in the repository root.
 
@@ -185,8 +192,8 @@ services:
       # Bootstrap sites only when the S3 site manifest is missing.
       BUCKETSTREAM_AUTO_SETUP: "true"
       BUCKETSTREAM_BOOTSTRAP_SITES_JSON: '${BUCKETSTREAM_BOOTSTRAP_SITES_JSON:-["example.com","app.example.com"]}'
-      # Allow dashboard users to add sites and edit goals and funnels.
-      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-true}
+      # Enable only when dashboard users are authorized to administer sites.
+      BUCKETSTREAM_SITE_ADMIN: ${BUCKETSTREAM_SITE_ADMIN:-false}
       BUCKETSTREAM_FAVICON_URL: ${BUCKETSTREAM_FAVICON_URL:-}
       # Only these proxy IPs or CIDRs can supply forwarded client IPs and location headers.
       BUCKETSTREAM_TRUSTED_PROXIES:
@@ -230,7 +237,7 @@ Open the dashboard, select **example.com**, and check the five-minute live count
 
 ### 3. Track your site
 
-For a fresh bucket, set `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` in `.env.hetzner` to your hostnames before starting the container. To add a site after the manifest exists, use **Add website** on the dashboard.
+For a fresh bucket, set `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` in `.env.hetzner` to your hostnames before starting the container. To add a site after the manifest exists, enable site administration on a private or protected dashboard and use **Add website**.
 
 Install the browser tracker once your public collector URL is set up. [Install the tracker](docs/tracking.md#install-the-browser-tracker)
 
@@ -257,10 +264,9 @@ s3:
   existingSecret: bucketstream-s3
 sites:
   - example.com
-siteAdmin: true
 ```
 
-From the repository root, install the chart and open a tunnel to the dashboard. Both services stay inside the cluster. Anyone with dashboard access can administer sites with these values.
+From the repository root, install the chart and open a local tunnel to the dashboard. Both services stay inside the cluster and site administration is disabled.
 
 ```sh
 helm upgrade --install bucketstream ./charts/bucketstream \
@@ -274,7 +280,7 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 ## Production setup
 
-- **Reverse proxy and WAF.** Route public HTTPS to the collector on port **8080** and preserve the browser's `Origin` header. Keep the dashboard on port **8081** private or put its entire hostname behind an authenticated access gateway. A WAF can filter traffic before it reaches Bucketstream. [Listener setup](docs/deployment.md#expose-the-listeners)
+- **Reverse proxy and WAF.** Forward only `POST` and `OPTIONS` on `/api/event` and, if needed, `GET /tracker.js` to the collector on port **8080**. Preserve the browser's `Origin` header. Keep port **8081** private and require your own access gateway for remote dashboard access. [Listener setup](docs/deployment.md#expose-the-listeners)
 - **Forwarded client IP.** List your proxy IPs or CIDRs in `BUCKETSTREAM_TRUSTED_PROXIES`. Use `X-Real-IP` for one verified client IP or set `BUCKETSTREAM_CLIENT_IP_HEADER=x-forwarded-for` for a proxy chain. Bucketstream skips trusted hops from right to left. Strip client-supplied location headers at the proxy. [Proxy settings](docs/configuration.md#trusted-proxies-and-client-ip)
 - **Collector rate limit.** Off by default. To enable it, set `BUCKETSTREAM_INGEST_IP_REQUESTS_PER_SECOND` to a positive value. Each client IP shares one limit across all tracked sites. Tune `BUCKETSTREAM_INGEST_IP_BURST` for bursts from shared IPs. [Collector API](docs/tracking.md#send-events)
 - **Archive and monitoring.** Run one writer per archive, with a dedicated prefix in a private bucket that supports conditional writes. Keep the metrics listener private and use it to monitor collector and archive health. [Storage setup](docs/deployment.md#set-up-sites-and-storage) · [Operational metrics](docs/deployment.md#operational-metrics)
@@ -342,7 +348,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_AUTO_SETUP` | `false` | Create the site manifest if the object is missing. The bucket must already exist. |
 | `BUCKETSTREAM_BOOTSTRAP_SITES_JSON` | Unset | JSON array of hostnames, such as `["example.com","app.example.com"]`, for auto-setup when the object is missing. |
 | `BUCKETSTREAM_BOOTSTRAP_SITES_FILE` | Unset | Path to a JSON file containing the same hostname array. Takes precedence over the inline value and is read only when auto-setup needs to create the object. |
-| `BUCKETSTREAM_SITE_ADMIN` | `false` | Let dashboard users add sites and edit goals and funnels. The Hetzner example and RustFS demo enable it. |
+| `BUCKETSTREAM_SITE_ADMIN` | `false` | Let dashboard users add sites and edit goals and funnels. The local RustFS demo enables it on loopback. |
 | `BUCKETSTREAM_METRICS_ENABLED` | `false` | Enable operational Prometheus metrics and the separate internal listener. |
 | `BUCKETSTREAM_METRICS_BIND` | `127.0.0.1:9090` | Listen address for `GET /metrics` when metrics are enabled. |
 

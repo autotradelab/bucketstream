@@ -2,6 +2,13 @@
 {{- $ingress := (index $.Values $name).ingress }}
 {{- if $ingress.enabled }}
 {{- $annotations := deepCopy ($ingress.annotations | default dict) }}
+{{- $paths := list (dict "path" "/" "pathType" "Prefix") }}
+{{- if eq $name "collector" }}
+{{- $paths = list (dict "path" "/api/event" "pathType" "Exact") }}
+{{- if $ingress.serveTracker }}
+{{- $paths = append $paths (dict "path" "/tracker.js" "pathType" "Exact") }}
+{{- end }}
+{{- end }}
 {{- if and (eq $name "dashboard") $.Values.dashboard.access.enabled }}
 {{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
 {{- $access := printf "%s-%s-access@kubernetescrd" $.Release.Namespace (include "bucketstream.name" $) }}
@@ -30,12 +37,14 @@ spec:
     - host: {{ required (printf "%s.ingress.host is required" $name) $ingress.host | quote }}
       http:
         paths:
-          - path: /
-            pathType: Prefix
+          {{- range $paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
             backend:
               service:
                 name: {{ include "bucketstream.name" $ }}-{{ $name }}
                 port:
                   number: 80
+          {{- end }}
 {{- end }}
 {{- end }}
