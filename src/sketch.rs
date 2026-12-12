@@ -77,7 +77,7 @@ mod tests {
         let lake = Connection::open_in_memory()?;
         lake.execute_batch("ATTACH ':memory:' AS archive")?;
         lake.execute_batch(
-            &include_str!("sql/schema/recent_summary_schema.sql")
+            &include_str!("archive/sql/schema/recent_summary_schema.sql")
                 .replace(" WITH (data_inlining_row_limit = 10)", ""),
         )?;
         lake.execute_batch(

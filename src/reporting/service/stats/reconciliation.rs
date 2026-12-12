@@ -1,3 +1,4 @@
+use super::super::{Archive, Dashboard, ReportSnapshot, SiteScope, spool};
 use std::{fs, path::PathBuf};
 
 use serde_json::{Value, json};
@@ -27,9 +28,9 @@ impl Fixture {
                  (4, 'two.test', 'two.test', '/', 'pageview', 86403, uuid(), DATE '1970-01-02');",
         )?;
         let schema = concat!(
-            include_str!("../../sql/schema/retention_schema.sql"),
-            include_str!("../../sql/schema/recent_summary_schema.sql"),
-            include_str!("../../sql/schema/recent_breakdown_schema.sql"),
+            include_str!("../../../archive/sql/schema/retention_schema.sql"),
+            include_str!("../../../archive/sql/schema/recent_summary_schema.sql"),
+            include_str!("../../../archive/sql/schema/recent_breakdown_schema.sql"),
         )
         .replace(" WITH (data_inlining_row_limit = 10)", "");
         lake.execute_batch(&schema)?;

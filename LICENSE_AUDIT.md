@@ -69,7 +69,7 @@ Google's help page offers a download but does not state an open-data license. Go
 | Component | Upstream license | Distribution implications |
 | --- | --- | --- |
 | DuckDB shared library and Parquet support | MIT, with bundled dependencies carrying their own notices | Rust manifests do not inventory the native shared library's internal dependencies. Include its complete third-party notices if distributing the library. |
-| DuckLake, httpfs, aws extensions | Top-level MIT | Downloaded dynamically by archive.rs. Their native bundled dependencies need artifact-specific notices if shipped in an image or binary package. |
+| DuckLake, httpfs, aws extensions | Top-level MIT | Downloaded dynamically by src/archive/connection.rs. Their native bundled dependencies need artifact-specific notices if shipped in an image or binary package. |
 | RustFS | Apache-2.0 | Independent S3 service. Compose pins the RustFS image by digest. Releasing a Compose file differs from redistributing the full image. Review that image separately if redistributing it. |
 | SQLite bundled through libsqlite3-sys | Public domain SQLite plus MIT wrapper | Keep wrapper notices. Selected features use bundled SQLite. |
 | Vite, TypeScript, Tailwind and build dependencies | Mostly MIT/Apache plus MPL-2.0 Lightning CSS and CC-BY-4.0 caniuse-lite | Preserve relevant notices when distributing tools. MPL applies to covered files and their modifications, rather than automatically relicensing generated CSS or the application. |

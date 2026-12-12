@@ -1,3 +1,7 @@
+{events}
+{coverage_columns}
+{pageviews}
+{dimensions}
 session_pieces AS (
     SELECT host, session_id, seq AS first_seq, path AS entry, seq AS last_seq, path AS exit
     FROM pageviews

@@ -95,8 +95,10 @@ Run `python3 -B -m unittest discover -s scripts` to check the offline [catalog c
 | [src/config.rs](../src/config.rs) | Server environment variables, defaults, validation, and fixed operational limits |
 | [src/main.rs](../src/main.rs) | Listener startup, shared service wiring, and graceful shutdown |
 | [src/http/](../src/http/) | Collector, reporting, and site-administration routes, request validation, and HTTP responses |
-| [src/model.rs](../src/model.rs), [src/site_manifest.rs](../src/site_manifest.rs) | Site and event types, hostname lookup, and the S3 site registry |
-| [src/spool.rs](../src/spool.rs), [src/archive.rs](../src/archive.rs) | Durable ingestion, archiving, and compaction |
-| [src/reporting/service.rs](../src/reporting/service.rs), [src/breakdowns.rs](../src/breakdowns.rs), [src/sql/reports/breakdowns.sql](../src/sql/reports/breakdowns.sql) | Live-data integration for historical totals and breakdowns |
+| [src/model/mod.rs](../src/model/mod.rs), [src/site_manifest.rs](../src/site_manifest.rs) | Site and event types, hostname lookup, and the S3 site registry |
+| [src/spool.rs](../src/spool.rs), [src/archive/mod.rs](../src/archive/mod.rs) | Durable ingestion, archiving, and compaction |
+| [reporting types](../src/reporting/types.rs), [snapshots](../src/reporting/snapshot.rs) | Time ranges, site selection, and consistent SQLite and DuckLake reads |
+| [src/reporting/service.rs](../src/reporting/service.rs), [stats](../src/reporting/service/stats/mod.rs) | Snapshot coordination, historical totals, and visit metrics |
+| [src/breakdowns/](../src/breakdowns/mod.rs), [src/funnels/](../src/funnels/mod.rs) | Ranked dimensions and ordered session funnels |
 | [src/telemetry.rs](../src/telemetry.rs), [src/visitor.rs](../src/visitor.rs) | Attribution, geography, device enrichment, and daily visitor IDs |
 | [web/src](../web/src), [web/tracker/src](../web/tracker/src) | React dashboard and standalone TypeScript tracker |

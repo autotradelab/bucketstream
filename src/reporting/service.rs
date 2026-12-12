@@ -16,10 +16,10 @@ use crate::{
     config::{REPORT_QUERY_SLOTS, REPORT_QUEUE_CAPACITY, REPORT_QUEUE_TIMEOUT},
     spool,
 };
-pub use counts::Stats;
-use counts::{Entry, prepare_stats};
+pub use stats::Stats;
+use stats::{Entry, prepare_stats};
 
-mod counts;
+mod stats;
 
 pub struct ReportingService {
     approximate_visitors: bool,

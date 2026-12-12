@@ -39,7 +39,7 @@ def fixture(data, prefix, typed, endpoint, s3):
                 path VARCHAR, received_second BIGINT, details VARCHAR
             );""")
         if typed:
-            db.execute((ROOT / "src/sql/schema/events.sql").read_text())
+            db.execute((ROOT / "src/archive/sql/schema/events.sql").read_text())
         else:
             db.execute("""
             CREATE TABLE archive.events (
@@ -64,7 +64,7 @@ def fixture(data, prefix, typed, endpoint, s3):
             Bucket=BUCKET, Key=f"{prefix}/sites.json", Body=json.dumps([site]).encode()
         )
         archive = (
-            (ROOT / "src/sql/ingest/archive_events.sql").read_text()
+            (ROOT / "src/archive/sql/ingest/archive_events.sql").read_text()
             + "INSERT INTO archive.events BY NAME SELECT * FROM batch; DROP TABLE batch;"
             if typed
             else f"""

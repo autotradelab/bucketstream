@@ -1,4 +1,37 @@
-//! SQL inputs for the three page-path plans used by breakdowns and funnels.
+//! SQL helpers shared by reporting, archive summaries and retention.
+use crate::model::Hostname;
+
+// These labels also identify the two count buckets persisted by retention.
+const PAGEVIEWS_BUCKET: &str = "pageviews";
+const CUSTOM_EVENTS_BUCKET: &str = "events";
+
+/// Expand internal metric tokens in SQL shared by raw reads, summaries, and retention.
+pub(crate) fn metric_sql(sql: &str) -> String {
+    use crate::model::EventName;
+    // Report ranges use Unix seconds [$3, $4). Expose the corresponding
+    // UTC days directly so DuckLake can prune monthly partitions.
+    sql.replace(
+        "{partition_range}",
+        "received_day BETWEEN DATE '1970-01-01' + CAST(floor($3 / 86400) AS INTEGER)
+                        AND DATE '1970-01-01' + CAST(floor(($4 - 1) / 86400) AS INTEGER)",
+    )
+    .replace("{is_pageview}", "name = '{pageview_name}'")
+    .replace("{is_custom_event}", "name <> '{pageview_name}'")
+    .replace("{pageview_name}", EventName::PAGEVIEW)
+    .replace("{pageviews_bucket}", PAGEVIEWS_BUCKET)
+    .replace("{custom_events_bucket}", CUSTOM_EVENTS_BUCKET)
+}
+
+pub(crate) fn host_list(hosts: &[Hostname]) -> duckdb::types::Value {
+    use duckdb::types::Value;
+    Value::List(
+        hosts
+            .iter()
+            .map(|host| Value::Text(host.as_str().to_owned()))
+            .collect(),
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReportPaths {
     All,
@@ -82,7 +115,7 @@ impl ReportPaths {
 
 /// Archive summaries and raw reports use the same dimension and pageview projections.
 pub(crate) fn summary_counts(input: &str, counts: &str) -> String {
-    super::metric_sql(
+    metric_sql(
         &[
             input,
             "pageviews AS (SELECT *, country AS country_name FROM events WHERE {is_pageview}),",
