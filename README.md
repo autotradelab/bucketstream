@@ -41,25 +41,15 @@ Open the dashboard, select **example.com**, and check the five-minute live count
 
 ## Performance
 
-The December 12, 2026 benchmark covered all 18 API routes on a native ARM64 release build (`c9321c0`) with local Docker Compose RustFS and catalog checkpoints enabled. HTTP timings include reading the response body over loopback. Background compaction and report authentication were disabled. [Benchmark tooling and earlier runs](benchmark/README.md)
-
-### Event ingestion
-
-| Concurrent workers | Burst duration | Accepted events/s | Latency p95 | HTTP 503 |
-| ---: | ---: | ---: | ---: | ---: |
-| 8 | 5 s | 2,059 | 6.28 ms | 0 |
-| 64 | 5 s | 12,265 | 7.30 ms | 0 |
-| 192 | 20 s | 17,311 | 23.09 ms | 0 |
-
-The collector accepted 418,694 events across the three bursts. After a graceful shutdown and restart, all were queryable. The throughput figures measure short bursts.
+Benchmarked all 18 API routes locally with RustFS, using 1 million synthetic visitors and 2 million events spread across 30 days.
 
 ### Report API response times
 
-The historical fixture contained 1 million distinct visitors and 2 million events, spread across all 720 hours of a 30-day window. Bucketstream archived the history from a seeded SQLite spool. The benchmark checked 46 report variants across three runs. Uncached figures are medians for the first request per query in each run. Cached figures are medians from 21 cache hits per query.
+Median response time for 30-day reports. The initial web dashboard now loads count breakdowns first.
 
-| 30-day report | Previous uncached (`684e8cb`) | Current uncached | Current cached |
+| Report | Previous uncached (`684e8cb`) | Current uncached | Current cached |
 | --- | ---: | ---: | ---: |
-| Initial web dashboard | 2,831 ms | 816 ms | 0.22 ms |
+| Initial web dashboard | 2,831 ms | **816 ms** | 0.22 ms |
 | Dashboard with visitor breakdowns | 2,831 ms | 1,594 ms | 0.31 ms |
 | All visitor breakdowns | 2,418 ms | 962 ms | 0.27 ms |
 | All count breakdowns | 319 ms | 299 ms | 0.26 ms |
@@ -67,9 +57,17 @@ The historical fixture contained 1 million distinct visitors and 2 million event
 | Daily stats | 460 ms | 441 ms | 0.21 ms |
 | Hourly stats | — | 432 ms | 0.27 ms |
 
-The web dashboard now loads count breakdowns first, cutting the median initial response time by 71%. It fetches visitor breakdowns when requested. Eight simultaneous requests for the same uncached dashboard shared one computation and completed in about 1.96 s. Three different uncached dashboard queries issued concurrently completed in 1.24–3.96 s.
+### Event ingestion
 
-Realtime reads during the ingestion bursts took 3.56 ms at p95. Admin writes took 14.53–16.92 ms at p95, and the other read and preflight endpoints were below 1 ms at p95.
+| Concurrent workers | Burst duration | Accepted events/s | Latency p95 | HTTP 503 |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 5 s | 2,059 | 6.28 ms | 0 |
+| 64 | 5 s | 12,265 | 7.30 ms | 0 |
+| 192 | 20 s | **17,311** | 23.09 ms | 0 |
+
+Realtime reads during ingestion took **3.56 ms** at p95.
+
+[Benchmark tooling and earlier runs](benchmark/README.md)
 
 ## How it stays fast
 
