@@ -116,6 +116,22 @@ Grant the server `s3:GetObject` for the site manifest. For auto-setup or dashboa
 
 With site administration enabled, anyone admitted to the dashboard can add sites. A successful write updates the S3 manifest and the collector's in-memory registry immediately. Restart Bucketstream to pick up changes made directly in S3. Before upgrading a multi-host manifest, split it by hostname and migrate historical rows. See [the chart migration notes](../charts/bucketstream/README.md#splitting-a-multi-host-site).
 
+### Choosing an S3 flush interval
+
+The collector acknowledges each local SQLite commit immediately. Changing the interval controls when the background worker picks up pending events. Reports can include those events before the next upload.
+
+| Deployment | Example for 10 seconds | Default |
+| --- | --- | --- |
+| Server or Compose | `BUCKETSTREAM_FLUSH_SECONDS=10` | 30 seconds |
+| Helm values | `flushSeconds: 10` | 30 seconds |
+| Benchmark Compose | `BENCHMARK_FLUSH_SECONDS=10` | 30 seconds |
+
+Use whole seconds from 1 to 86,400. The server reads the value at startup. For Compose, update the environment file and rerun `docker compose up -d --wait` with the same project and files. For Helm, apply the updated values with a release upgrade. Allow the old writer to finish its shutdown flush.
+
+Shorter intervals reduce the time events spend only on local disk. Longer intervals can reduce S3 writes at low traffic. Each pass splits the backlog into batches of up to 32,768 events by default. A batch can write several Parquet files and catalog objects, so the interval alone does not determine the request count.
+
+The spool holds up to 100,000 pending events. As a starting point, multiply peak events per second by the interval and leave room for traffic during uploads. At 5,000 events per second, an empty spool fills in 20 seconds without a drain. Monitor `bucketstream_spool_pending_events` and HTTP `503` responses under sustained traffic.
+
 ### Storage and shutdown
 
 The default deployment uses temporary local disk for SQLite, the DuckLake catalog and query spill. After replacement the server restores the latest published checkpoint. Losing the disk discards newer events, typically around one flush interval or less under normal conditions. Outages and slow uploads can extend that window. A replacement resets active sessions and the rotating daily visitor key. A returning visitor can count twice that day. [Recovery and visitor continuity](ducklake-catalog-checkpoints.md#restart-and-recovery)

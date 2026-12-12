@@ -22,7 +22,7 @@ siteAdmin: false
 trustedProxies: [] # Proxy IPs or CIDRs allowed to supply forwarded headers
 trustProxyHeaders: false # Legacy trust-any setting, used only when trustedProxies is empty
 clientIpHeader: x-real-ip
-flushSeconds: 30
+flushSeconds: 30 # Seconds between scheduled S3 archive passes, 1 to 86400
 compactionSeconds: 900 # 0 disables compaction
 ducklakeCheckpoints: true
 retentionDays: 0 # 0 disables raw-to-daily rollups

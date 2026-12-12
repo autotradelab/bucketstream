@@ -41,31 +41,25 @@ Open the dashboard, select **example.com**, and check the five-minute live count
 
 ## Performance
 
-Measured through the HTTP API on an Apple M1 Pro with local RustFS, S3 checkpoints enabled, and a one-second archive flush interval. [Benchmark setup and raw results](benchmark/README.md#reproduce-the-local-benchmarks)
+Apple M1 Pro · Local RustFS · [Benchmark details](benchmark/README.md#comparing-30-second-and-1-second-flushes)
 
-### Event ingestion (`POST /api/event`)
+### Event ingestion
 
-| Concurrent workers | Accepted events/sec | p95 latency | p99 latency |
-| ---: | ---: | ---: | ---: |
-| 8 | 2,138 | 5.26 ms | 7.28 ms |
-| 64 | 10,666 | 8.10 ms | 14.43 ms |
-| 256 | **18,624** | 24.42 ms | 33.48 ms |
-
-Each stage ran for 30 seconds with the previous per-site quota enabled. The current collector limits requests per client IP.
+| Workers | 30 s flush · events/s | HTTP 503 | 1 s flush · events/s | HTTP 503 |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 1,906 | 0% | 1,934 | 0% |
+| 64 | 3,498 | 72.86% | 10,762 | 0% |
+| 256 | 3,594 | 90.53% | 13,539 | 8.75% |
 
 ### Report API response times
 
-All routes below use `GET /api/v1/sites/{site}/`. Each historical dataset has two events per visitor at a rate of one million visitors per 30 days. Events arrived during seeding.
+Median uncached response for a 30-day query over 2 million events from 1 million visitors.
 
-| Report route | Lookback | Visitors | Events | Uncached | Warm refresh |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `stats` | 30 days | 1,000,000 | 2,000,000 | 894.46 ms | 805.61 ms |
-| `breakdowns?section=pages&measure=count` | 30 days | 1,000,000 | 2,000,000 | 238.27 ms | 185.34 ms |
-| `breakdowns?section=visible` | 30 days | 1,000,000 | 2,000,000 | 214.05 ms | 147.32 ms |
-| `breakdowns?section=visible` | 7 days | 233,333 | 466,666 | 104.81 ms | 56.47 ms |
-| `breakdowns?section=visible` | 1 day | 33,333 | 66,666 | 77.31 ms | 37.20 ms |
-
-For **dashboard breakdowns** (`section=visible`), uncached is the **cold** request after a server restart. Cold and warm refresh times are medians across three restarts. For daily stats and top pages, uncached is the first cache miss. Warm refresh recomputes the same report.
+| Report | 30 s flush | 1 s flush |
+| --- | ---: | ---: |
+| Dashboard breakdowns | 239 ms | 248 ms |
+| Top pages | 279 ms | 303 ms |
+| Daily stats | 997 ms | 1,077 ms |
 
 ## How it stays fast
 
@@ -271,6 +265,8 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 ## Storage and recovery
 
+**S3 flush interval.** Set `BUCKETSTREAM_FLUSH_SECONDS=10` in your Compose environment file or `flushSeconds: 10` in Helm values to schedule an upload every 10 seconds. The default is 30 seconds. Use a whole number from 1 to 86,400. Apply the change by recreating the container or upgrading the Helm release. [Choosing an interval](docs/deployment.md#choosing-an-s3-flush-interval)
+
 **Graceful shutdown.** On `SIGTERM`, Bucketstream stops accepting new events, drains the collector, and flushes pending events to S3 without waiting for the next scheduled flush. With checkpoints enabled, it saves the updated DuckLake catalog to S3 before completing shutdown.
 
 **Recovery from S3.** A replacement starts from the last published checkpoint. If the temporary disk is lost, newer events are lost too. Slow uploads, backlogs or an outage can extend the loss window beyond the default 30-second interval. [S3 permissions](docs/deployment.md#set-up-sites-and-storage)
@@ -380,7 +376,7 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_API_TARGET` | `http://127.0.0.1:8081` | Upstream for the Vite dashboard proxy. |
 | `DUCKDB_LIB_DIR` | Build environment’s library search path | Directory containing the DuckDB shared library at build time. The Docker builder sets `/opt/duckdb`. |
 | `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` | Runtime loader defaults | Linux or macOS library search path for native builds. The image sets `LD_LIBRARY_PATH=/opt/duckdb`. |
-| `BENCHMARK_FLUSH_SECONDS` | `1` | Archive flush interval in the benchmark Compose stack. |
+| `BENCHMARK_FLUSH_SECONDS` | `30` | Archive flush interval in the benchmark Compose stack. |
 | `BUCKETSTREAM_BIN` | `target/debug/bucketstream` | Binary used by the local restart proof. |
 | `BUCKETSTREAM_PROOF_PORT` | `18080` | Starting port for the restart proof. Its other listeners use the next three ports. |
 | `AWS_PAGER` | Cleared by the restart proof | AWS CLI pager setting used by the proof script. |

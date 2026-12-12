@@ -1,0 +1,690 @@
+{
+  "date": "2026-12-11",
+  "server_revision": "6d2f9bf70567b1dcbf1e4061b29c738bd493e20e",
+  "host": {
+    "cpu": "Apple M1 Pro",
+    "memory_gib": 32,
+    "macos": "27.2.1"
+  },
+  "docker": {
+    "cpus": 10,
+    "memory_bytes": 12526305280,
+    "architecture": "aarch64"
+  },
+  "rustfs_image": "rustfs/rustfs:latest@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+  "server_image_id": "sha256:18da1ca15836f5aae0cbba8fdb6b16435940d4bdbd4128523cd6760cd1befeaa",
+  "benchmark_image_id": "sha256:43e7b61f47514a1ec3cffcd9fff7a3645861caa6f99ea2b4b85ffd85abcf2fba",
+  "config": {
+    "catalog_checkpoints": true,
+    "compaction": false,
+    "retention": false,
+    "ip_rate_limit": false,
+    "pending_event_capacity": 100000,
+    "archive_batch_limit": 8192,
+    "run_order_seconds": [
+      1,
+      30
+    ],
+    "ingest_stage_seconds": 30,
+    "ingest_retries": false,
+    "seed_workers": 256,
+    "history_events": 2000000,
+    "history_visitors": 1000000,
+    "lookback_days": 30,
+    "query_repeats": 10
+  },
+  "notes": [
+    "Separate fresh volumes per interval. Synthetic events arrived during seeding, followed by a full archive drain before queries.",
+    "Trial 1 ran after seeding. Trials 2 and 3 each followed an API restart. RustFS stayed running between trials within each interval.",
+    "Historical reports have one cache miss, one forced refresh and ten cache hits per trial. Realtime is uncached. Times cover HTTP through the final byte.",
+    "Catalog chunk bytes exclude Parquet and manifest uploads. Checkpoint counts are not S3 request counts."
+  ],
+  "runs": [
+    {
+      "flush_seconds": 30,
+      "ingestion": [
+        {
+          "workers": 8,
+          "elapsed_seconds": 30.0,
+          "requests_per_second": 1905.8,
+          "accepted_per_second": 1905.8,
+          "http_202": 57184,
+          "http_503": 0,
+          "http_503_percent": 0.0,
+          "accepted_latency_ms": {
+            "p50": 3.75,
+            "p95": 6.58,
+            "p99": 9.94
+          }
+        },
+        {
+          "workers": 64,
+          "elapsed_seconds": 30.01,
+          "requests_per_second": 12886.5,
+          "accepted_per_second": 3498.0,
+          "http_202": 104963,
+          "http_503": 281714,
+          "http_503_percent": 72.86,
+          "accepted_latency_ms": {
+            "p50": 5.49,
+            "p95": 7.76,
+            "p99": 11.42
+          }
+        },
+        {
+          "workers": 256,
+          "elapsed_seconds": 30.01,
+          "requests_per_second": 37958.0,
+          "accepted_per_second": 3594.4,
+          "http_202": 107879,
+          "http_503": 1031366,
+          "http_503_percent": 90.53,
+          "accepted_latency_ms": {
+            "p50": 9.87,
+            "p95": 18.34,
+            "p99": 23.06
+          }
+        }
+      ],
+      "history_seed": {
+        "accepted": 2000000,
+        "elapsed_seconds": 578.8,
+        "accepted_per_second": 3455.4,
+        "http_503_retries": 110061,
+        "archive_batches": 260,
+        "published_checkpoints": 260,
+        "catalog_chunk_bytes_uploaded": 208896000,
+        "first_batch_utc": "2026-12-11T21:48:38.336043417Z",
+        "last_batch_utc": "2026-12-11T21:58:13.484677003Z"
+      },
+      "final_sequence": 2270027,
+      "report_medians": {
+        "realtime": {
+          "first_ms": 1.999375,
+          "repeat_ms": 0.329979
+        },
+        "dashboard_breakdowns": {
+          "first_ms": 238.892084,
+          "repeat_ms": 0.1648545,
+          "warm_refresh_ms": 133.35325
+        },
+        "stats": {
+          "first_ms": 996.762543,
+          "repeat_ms": 0.184604,
+          "warm_refresh_ms": 935.288667
+        },
+        "top_pages": {
+          "first_ms": 278.847,
+          "repeat_ms": 0.1473125,
+          "warm_refresh_ms": 209.100417
+        }
+      },
+      "report_trials": [
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 1.999375,
+            "repeat_ms": [
+              0.411042,
+              0.346,
+              0.343709,
+              0.434667,
+              0.357292,
+              0.312625,
+              0.32825,
+              0.342792,
+              0.358667,
+              0.292292
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 238.892084,
+            "warm_refresh_ms": 144.857584,
+            "repeat_ms": [
+              0.268625,
+              0.162166,
+              0.166958,
+              0.155417,
+              0.203042,
+              0.163209,
+              0.20025,
+              0.1665,
+              0.156458,
+              0.216583
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 1100.078876,
+            "warm_refresh_ms": 1049.092584,
+            "repeat_ms": [
+              0.269708,
+              0.236208,
+              0.203958,
+              0.214792,
+              0.225667,
+              0.157,
+              0.186,
+              0.132042,
+              0.189584,
+              0.17375
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 281.343,
+            "warm_refresh_ms": 211.557583,
+            "repeat_ms": [
+              0.287834,
+              0.223959,
+              0.25775,
+              0.170375,
+              0.153916,
+              0.130083,
+              0.137917,
+              0.155667,
+              0.130667,
+              0.111208
+            ]
+          }
+        ],
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 1.853875,
+            "repeat_ms": [
+              0.358542,
+              0.383041,
+              0.30725,
+              0.294875,
+              0.292417,
+              0.287167,
+              0.299042,
+              0.296125,
+              0.348917,
+              0.27825
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 248.220458,
+            "warm_refresh_ms": 133.35325,
+            "repeat_ms": [
+              0.222417,
+              0.148666,
+              0.125083,
+              0.155167,
+              0.229917,
+              0.124708,
+              0.199291,
+              0.17425,
+              0.184125,
+              0.142
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 996.762543,
+            "warm_refresh_ms": 935.288667,
+            "repeat_ms": [
+              0.23625,
+              0.183208,
+              0.145209,
+              0.188167,
+              0.143875,
+              0.174042,
+              0.146333,
+              0.123041,
+              0.163333,
+              0.205
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 278.847,
+            "warm_refresh_ms": 209.100417,
+            "repeat_ms": [
+              0.348875,
+              0.183542,
+              0.19925,
+              0.172917,
+              0.119791,
+              0.125333,
+              0.134542,
+              0.118583,
+              0.173542,
+              0.165917
+            ]
+          }
+        ],
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 2.031833,
+            "repeat_ms": [
+              0.723208,
+              0.381042,
+              0.344,
+              0.391625,
+              0.317791,
+              0.331708,
+              0.258208,
+              0.271292,
+              0.296125,
+              0.314083
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 214.150834,
+            "warm_refresh_ms": 131.477709,
+            "repeat_ms": [
+              0.279792,
+              0.157667,
+              0.143958,
+              0.226583,
+              0.167791,
+              0.168125,
+              0.152334,
+              0.123334,
+              0.118083,
+              0.112708
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 956.652042,
+            "warm_refresh_ms": 897.350542,
+            "repeat_ms": [
+              0.333833,
+              0.231916,
+              0.200583,
+              0.1525,
+              0.172959,
+              0.178542,
+              0.52625,
+              0.1495,
+              0.190584,
+              0.164917
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 277.999166,
+            "warm_refresh_ms": 206.494375,
+            "repeat_ms": [
+              0.226125,
+              0.173167,
+              0.148041,
+              0.133791,
+              0.146584,
+              0.129125,
+              0.120625,
+              0.0975,
+              0.112709,
+              0.117042
+            ]
+          }
+        ]
+      ],
+      "seed_spool_samples": [
+        {
+          "utc": "2026-12-11T21:48:19Z",
+          "pending": 100000,
+          "first_sequence": 270028,
+          "last_sequence": 370027
+        },
+        {
+          "utc": "2026-12-11T21:48:25Z",
+          "pending": 100000,
+          "first_sequence": 270028,
+          "last_sequence": 370027
+        },
+        {
+          "utc": "2026-12-11T21:48:31Z",
+          "pending": 100000,
+          "first_sequence": 270028,
+          "last_sequence": 370027
+        },
+        {
+          "utc": "2026-12-11T21:48:37Z",
+          "pending": 100000,
+          "first_sequence": 270028,
+          "last_sequence": 370027
+        },
+        {
+          "utc": "2026-12-11T21:48:43Z",
+          "pending": 83778,
+          "first_sequence": 368332,
+          "last_sequence": 452109
+        },
+        {
+          "utc": "2026-12-11T21:48:49Z",
+          "pending": 100000,
+          "first_sequence": 370028,
+          "last_sequence": 470027
+        },
+        {
+          "utc": "2026-12-11T21:48:56Z",
+          "pending": 100000,
+          "first_sequence": 370028,
+          "last_sequence": 470027
+        }
+      ]
+    },
+    {
+      "flush_seconds": 1,
+      "ingestion": [
+        {
+          "workers": 8,
+          "elapsed_seconds": 30.0,
+          "requests_per_second": 1933.5,
+          "accepted_per_second": 1933.5,
+          "http_202": 58010,
+          "http_503": 0,
+          "http_503_percent": 0.0,
+          "accepted_latency_ms": {
+            "p50": 3.72,
+            "p95": 4.79,
+            "p99": 8.99
+          }
+        },
+        {
+          "workers": 64,
+          "elapsed_seconds": 30.01,
+          "requests_per_second": 10762.4,
+          "accepted_per_second": 10762.4,
+          "http_202": 322975,
+          "http_503": 0,
+          "http_503_percent": 0.0,
+          "accepted_latency_ms": {
+            "p50": 5.18,
+            "p95": 10.5,
+            "p99": 19.65
+          }
+        },
+        {
+          "workers": 256,
+          "elapsed_seconds": 30.01,
+          "requests_per_second": 14837.2,
+          "accepted_per_second": 13538.7,
+          "http_202": 406306,
+          "http_503": 38969,
+          "http_503_percent": 8.75,
+          "accepted_latency_ms": {
+            "p50": 13.73,
+            "p95": 35.03,
+            "p99": 65.5
+          }
+        }
+      ],
+      "history_seed": {
+        "accepted": 2000000,
+        "elapsed_seconds": 132.71,
+        "accepted_per_second": 15070.5,
+        "http_503_retries": 2816,
+        "archive_batches": 256,
+        "published_checkpoints": 256,
+        "catalog_chunk_bytes_uploaded": 244285440,
+        "first_batch_utc": "2026-12-11T21:41:39.666948709Z",
+        "last_batch_utc": "2026-12-11T21:43:56.322204009Z"
+      },
+      "final_sequence": 2787292,
+      "report_medians": {
+        "realtime": {
+          "first_ms": 2.545459,
+          "repeat_ms": 0.380354
+        },
+        "dashboard_breakdowns": {
+          "first_ms": 248.172834,
+          "repeat_ms": 0.1566665,
+          "warm_refresh_ms": 140.828792
+        },
+        "stats": {
+          "first_ms": 1077.417459,
+          "repeat_ms": 0.1654375,
+          "warm_refresh_ms": 974.115209
+        },
+        "top_pages": {
+          "first_ms": 302.508334,
+          "repeat_ms": 0.176146,
+          "warm_refresh_ms": 209.904958
+        }
+      },
+      "report_trials": [
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 2.0975,
+            "repeat_ms": [
+              0.570459,
+              0.373291,
+              0.365958,
+              0.410125,
+              0.377334,
+              0.378083,
+              0.388042,
+              0.402417,
+              0.328,
+              0.387209
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 248.172834,
+            "warm_refresh_ms": 143.2085,
+            "repeat_ms": [
+              0.30175,
+              0.238334,
+              0.211417,
+              0.167417,
+              0.15575,
+              0.149792,
+              0.186667,
+              0.143042,
+              0.153333,
+              0.159584
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 1268.650084,
+            "warm_refresh_ms": 968.934792,
+            "repeat_ms": [
+              0.195416,
+              0.126541,
+              0.140416,
+              0.110292,
+              0.158125,
+              0.1205,
+              0.132417,
+              0.102584,
+              0.116833,
+              0.125541
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 315.75625,
+            "warm_refresh_ms": 226.671209,
+            "repeat_ms": [
+              0.205875,
+              0.1385,
+              0.235041,
+              0.167708,
+              0.204959,
+              0.178959,
+              0.184166,
+              0.127416,
+              0.113959,
+              0.1115
+            ]
+          }
+        ],
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 2.545459,
+            "repeat_ms": [
+              0.509375,
+              0.349083,
+              0.395625,
+              0.344458,
+              0.3115,
+              0.391333,
+              0.2505,
+              0.288583,
+              0.3135,
+              0.273708
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 257.011084,
+            "warm_refresh_ms": 140.828792,
+            "repeat_ms": [
+              0.280875,
+              0.165708,
+              0.176042,
+              0.154958,
+              0.121292,
+              0.130875,
+              0.113459,
+              0.128625,
+              0.098416,
+              0.10825
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 1077.417459,
+            "warm_refresh_ms": 1043.238334,
+            "repeat_ms": [
+              0.326583,
+              0.225292,
+              0.177333,
+              0.159833,
+              0.18875,
+              0.192125,
+              0.155583,
+              0.151708,
+              0.170042,
+              0.21625
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 302.508334,
+            "warm_refresh_ms": 209.904958,
+            "repeat_ms": [
+              0.25975,
+              0.22775,
+              0.173333,
+              0.2445,
+              0.167084,
+              0.15725,
+              0.181208,
+              0.171958,
+              0.192417,
+              0.222792
+            ]
+          }
+        ],
+        [
+          {
+            "name": "realtime",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/realtime",
+            "first_ms": 2.995,
+            "repeat_ms": [
+              0.706708,
+              0.624625,
+              0.588792,
+              0.382625,
+              0.55425,
+              0.444709,
+              0.359625,
+              0.348417,
+              0.445666,
+              0.312666
+            ]
+          },
+          {
+            "name": "dashboard_breakdowns",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=visible&to=2026-12-12",
+            "first_ms": 228.018667,
+            "warm_refresh_ms": 131.514042,
+            "repeat_ms": [
+              0.243917,
+              0.241208,
+              0.296167,
+              0.157583,
+              0.173708,
+              0.133708,
+              0.128,
+              0.110125,
+              0.142125,
+              0.15775
+            ]
+          },
+          {
+            "name": "stats",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/stats?from=2026-11-12&interval=day&to=2026-12-12",
+            "first_ms": 997.913417,
+            "warm_refresh_ms": 974.115209,
+            "repeat_ms": [
+              0.317375,
+              0.194666,
+              0.176459,
+              0.164291,
+              0.181875,
+              0.23925,
+              0.166584,
+              0.191542,
+              0.162875,
+              0.126791
+            ]
+          },
+          {
+            "name": "top_pages",
+            "endpoint": "http://bucketstream:8081/api/v1/sites/history-a.bench.test/breakdowns?from=2026-11-12&include_funnels=false&interval=day&measure=count&section=pages&to=2026-12-12",
+            "first_ms": 279.939917,
+            "warm_refresh_ms": 203.976834,
+            "repeat_ms": [
+              0.271709,
+              0.228916,
+              0.233959,
+              0.194083,
+              0.137416,
+              0.124083,
+              0.128084,
+              0.123458,
+              0.128417,
+              0.135417
+            ]
+          }
+        ]
+      ]
+    }
+  ]
+}
