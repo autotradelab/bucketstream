@@ -41,29 +41,41 @@ Open the dashboard, select **example.com**, and check the five-minute live count
 
 ## Performance
 
-Apple M1 Pro · Local RustFS · [Benchmark details](benchmark/README.md#comparing-30-second-and-1-second-flushes)
+The December 12, 2026 benchmark covered all 18 API routes on a native ARM64 release build (`c9321c0`) with local Docker Compose RustFS and catalog checkpoints enabled. HTTP timings include reading the response body over loopback. Background compaction and report authentication were disabled. [Benchmark tooling and earlier runs](benchmark/README.md)
 
 ### Event ingestion
 
-| Workers | 30 s flush · events/s | HTTP 503 | 1 s flush · events/s | HTTP 503 |
+| Concurrent workers | Burst duration | Accepted events/s | Latency p95 | HTTP 503 |
 | ---: | ---: | ---: | ---: | ---: |
-| 8 | 1,906 | 0% | 1,934 | 0% |
-| 64 | 3,498 | 72.86% | 10,762 | 0% |
-| 256 | 3,594 | 90.53% | 13,539 | 8.75% |
+| 8 | 5 s | 2,059 | 6.28 ms | 0 |
+| 64 | 5 s | 12,265 | 7.30 ms | 0 |
+| 192 | 20 s | 17,311 | 23.09 ms | 0 |
+
+The collector accepted 418,694 events across the three bursts. After a graceful shutdown and restart, all were queryable. The throughput figures measure short bursts.
 
 ### Report API response times
 
-Median uncached response for a 30-day query over 2 million events from 1 million visitors.
+The historical fixture contained 1 million distinct visitors and 2 million events, spread across all 720 hours of a 30-day window. Bucketstream archived the history from a seeded SQLite spool. The benchmark checked 46 report variants across three runs. Uncached figures are medians for the first request per query in each run. Cached figures are medians from 21 cache hits per query.
 
-| Report | 30 s flush | 1 s flush |
-| --- | ---: | ---: |
-| Dashboard breakdowns | 239 ms | 248 ms |
-| Top pages | 279 ms | 303 ms |
-| Daily stats | 997 ms | 1,077 ms |
+| 30-day report | Previous uncached (`684e8cb`) | Current uncached | Current cached |
+| --- | ---: | ---: | ---: |
+| Initial web dashboard | 2,831 ms | 816 ms | 0.22 ms |
+| Dashboard with visitor breakdowns | 2,831 ms | 1,594 ms | 0.31 ms |
+| All visitor breakdowns | 2,418 ms | 962 ms | 0.27 ms |
+| All count breakdowns | 319 ms | 299 ms | 0.26 ms |
+| Overview | — | 445 ms | 0.21 ms |
+| Daily stats | 460 ms | 441 ms | 0.21 ms |
+| Hourly stats | — | 432 ms | 0.27 ms |
+
+The web dashboard now loads count breakdowns first, cutting the median initial response time by 71%. It fetches visitor breakdowns when requested. Eight simultaneous requests for the same uncached dashboard shared one computation and completed in about 1.96 s. Three different uncached dashboard queries issued concurrently completed in 1.24–3.96 s.
+
+Realtime reads during the ingestion bursts took 3.56 ms at p95. Admin writes took 14.53–16.92 ms at p95, and the other read and preflight endpoints were below 1 ms at p95.
 
 ## How it stays fast
 
 The Rust server groups up to 256 events into one SQLite transaction. Once it commits, the server can acknowledge the whole batch while a background worker writes the events to S3.
+
+The timing annotations below come from earlier local benchmarks.
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +88,7 @@ sequenceDiagram
     Q-->>R: SQLite COMMIT · 0.33 ms median
     R-->>C: 202 Accepted
     Note over C,R: Request to response · p95 24.42 ms at 256 workers
-    Note over R,S: Scheduled flush every 30 s by default
+    Note over R,S: Flush after 30 s or when 32,768 events are pending
     R->>Q: Read committed events
     R->>S: Upload Parquet · 3.75 ms median per PUT
     R->>S: Publish catalog checkpoint · 85 ms median
