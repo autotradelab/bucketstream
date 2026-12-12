@@ -2,3 +2,8 @@
 /Dockerfile @sebastien-autotradelab
 /.dockerignore @sebastien-autotradelab
 /scripts/ @sebastien-autotradelab
+/CLA.md @sebastien-autotradelab
+/CONTRIBUTING.md @sebastien-autotradelab
+/docs/contributors/ @sebastien-autotradelab
+/LICENSE @sebastien-autotradelab
+/NOTICE @sebastien-autotradelab
