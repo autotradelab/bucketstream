@@ -264,13 +264,12 @@ cache_status HIT report
 cache_status MISS
 track '{"domain":"example.com","name":"signup","url":"https://example.com/signup"}' >/dev/null
 track '{"domain":"another-site.example","name":"pageview","url":"https://another-site.example/"}' >/dev/null
-# An explicit host uses a fresh report key and the same archived rows.
-stats '&host=example.com' | jq -e '.events == 2 and .pageviews == 1 and
+# An explicit alias reuses the site's cached result until it is refreshed.
+stats '&host=www.example.com' | one_pageview
+cache_status HIT report
+stats '&host=example.com&refresh=true' | jq -e '.events == 2 and .pageviews == 1 and
   .hosts == [{"host":"example.com","events":2,"pageviews":1}] and
   ([.series[].events] | add) == 2'
-cache_status MISS report
-cache_status HIT
-stats '&refresh=true' | jq -e '.events == 2 and .pageviews == 1'
 cache_status REFRESH
 stats '&refresh=true' | jq -e '.events == 2 and .pageviews == 1'
 cache_status HIT report

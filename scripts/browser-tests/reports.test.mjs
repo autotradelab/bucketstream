@@ -253,3 +253,91 @@ test("settings request only the suggestions used by the active editor", async t 
   for (const response of await Promise.all([events, pages])) assert.equal(response.status(), 200)
   assert.deepEqual(requests.sort(), [["events", "count", "false"], ["pages", "visitors", "false"]])
 })
+
+test("collector, site administration and every report agree on a new site's events", async t => {
+  const request = async (base, path, status, options) => {
+    const response = await fetch(base + path, options)
+    assert.equal(response.status, status, `${options?.method ?? "GET"} ${path}`)
+    return response
+  }
+  const get = async (path) => (await request(dashboard, path, 200)).json()
+  const write = (method, body) => ({
+    method,
+    headers: { "Content-Type": "application/json", "X-Bucketstream-Admin": "1" },
+    body: JSON.stringify(body),
+  })
+  await request(collector, "/healthz", 204)
+  await request(collector, "/readyz", 204)
+  if (process.env.BUCKETSTREAM_E2E_METRICS_URL) {
+    const metrics = await request(process.env.BUCKETSTREAM_E2E_METRICS_URL, "", 200)
+    assert.match(await metrics.text(), /^# (HELP|TYPE) bucketstream_/m)
+  }
+  const tracker = await request(collector, "/tracker.js", 200)
+  assert.match(tracker.headers.get("content-type"), /javascript/)
+  const domain = "e2e.test"
+  assert.ok("collector_url" in await get("/api/v1/tracking-setup"))
+  assert.ok("favicon_url" in await get("/api/v1/favicon-config"))
+  await request(dashboard, "/api/admin/sites", 204)
+  const site = await (await request(dashboard, "/api/admin/sites", 201, write("POST", { host: domain }))).json()
+  const preflight = await request(collector, "/api/event", 204, {
+    method: "OPTIONS",
+    headers: { Origin: `https://${domain}`, "Access-Control-Request-Method": "POST" },
+  })
+  assert.equal(preflight.headers.get("access-control-allow-origin"), `https://${domain}`)
+  const admin = `/api/admin/sites/${site.id}`
+  const goal = { name: "signup", enabled: true }
+  const steps = [{ kind: "page", value: "/start" }, { kind: "event", value: "signup" }]
+  const funnel = { name: "Signup", steps }
+  await request(dashboard, admin + "/goals", 204, write("PUT", goal))
+  await request(dashboard, admin + "/funnels", 204, write("PUT", funnel))
+
+  const event = {
+    domain, name: "pageview", url: `https://${domain}/start`,
+    visitor_id: "9d885cc6-d924-4e26-a12b-f0d99fb43781", session_id: 1,
+    event_id: "85bab9d9-cb94-4ec1-9ae3-e89e1f8767bc",
+  }
+  const collect = (body, status = 202) => request(collector, "/api/event", status, write("POST", body))
+  await collect(event)
+  assert.equal((await (await collect(event)).json()).duplicate, true)
+  assert.equal((await (await collect({ ...event, name: "signup" }, 409)).json()).code, "DUPLICATE_EVENT_CONFLICT")
+  await collect({ ...event, name: "signup", event_id: "85bab9d9-cb94-4ec1-9ae3-e89e1f8767bd" })
+
+  const now = Math.ceil(Date.now() / 1000) * 1000 + 1000
+  const range = new URLSearchParams({
+    from: new Date(now - 86_400_000).toISOString(),
+    to: new Date(now).toISOString(),
+    interval: "hour",
+  })
+  const api = `/api/v1/sites/${site.id}`
+  const realtime = await get(api + "/realtime")
+  assert.equal(realtime.events, 2)
+  assert.equal(realtime.pageviews, 1)
+  const stats = await get(`${api}/stats?${range}`)
+  assert.equal(stats.events, 2)
+  assert.equal(stats.pageviews, 1)
+  assert.equal(stats.total_visits, 1)
+  const breakdowns = await get(`${api}/breakdowns?${range}`)
+  assert.equal(breakdowns.sections.events[0].label, "signup")
+  assert.equal(breakdowns.sections.pages[0].label, "/start")
+  assert.deepEqual(breakdowns.funnels[0].reached, [1, 1])
+  const combined = await get(`${api}/dashboard?${range}`)
+  assert.deepEqual(combined, { stats, breakdowns })
+  const overview = await get(`/api/v1/overview?${range}`)
+  assert.deepEqual(overview.reports.find(report => report.site === site.id), stats)
+
+  const page = await openPage(t)
+  await page.goto(`${dashboard}/?site=${domain}&range=24h&view=detailed`)
+  await page.getByRole("heading", { name: "Traffic breakdowns" }).waitFor()
+  await page.getByText("Signup", { exact: true }).waitFor()
+  await page.goto(`${dashboard}/?site=${domain}&range=24h&settings=installation`)
+  await page.getByRole("heading", { name: "Install the tracking script" }).waitFor()
+  await page.getByRole("link", { name: "Custom events" }).click()
+  await page.getByText("signup", { exact: true }).first().waitFor()
+  await page.getByRole("link", { name: "Funnels", exact: true }).click()
+  await page.getByText("Signup", { exact: true }).waitFor()
+  await request(dashboard, admin + "/funnels", 204, write("PUT", { name: funnel.name, previous: steps, steps: null }))
+  await request(dashboard, admin + "/goals", 204, write("PUT", { ...goal, enabled: false }))
+  const updated = (await get("/api/v1/sites")).find(row => row.id === site.id)
+  assert.deepEqual(updated.goals ?? [], [])
+  assert.deepEqual(updated.funnels ?? [], [])
+})
