@@ -84,11 +84,14 @@ pub(crate) fn compute(
 pub(crate) fn stage_tail(report: &ScopedReport<'_>, pending: &rusqlite::Connection) -> Result<()> {
     let lake = report.lake;
     lake.execute_batch(
-        "CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR);",
+        "CREATE TEMP TABLE report_tail(seq BIGINT, host VARCHAR, path VARCHAR, name VARCHAR, details VARCHAR, received_second BIGINT);",
     )?;
+    if report.accepted <= report.watermark {
+        return Ok(());
+    }
     let filter = report.pending();
     let mut statement = pending.prepare(&format!(
-        "SELECT seq,host,path,name,details {PENDING_FILTER}"
+        "SELECT seq,host,path,name,details,received_second {PENDING_FILTER}"
     ))?;
     let mut rows = statement.query(filter.params())?;
     let mut appender = lake.appender_to_catalog_and_db("report_tail", "temp", "main")?;
@@ -99,6 +102,7 @@ pub(crate) fn stage_tail(report: &ScopedReport<'_>, pending: &rusqlite::Connecti
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, Option<String>>(4)?,
+            row.get::<_, i64>(5)?,
         ])?;
     }
     appender.flush()?;

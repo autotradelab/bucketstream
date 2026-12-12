@@ -141,7 +141,7 @@ fn daily_reports_keep_exact_distinct_counts_and_show_gaps() -> Result<()> {
         accepted_through: Sequence(4),
     };
     let tail = query_tail(&local, &filter)?;
-    stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
+    stage_stats_tail(&lake, &local, &filter, "report_tail")?;
     prepare_visits(&lake, &key, false)?;
     let (_, daily) = visit_metrics(&lake, &key, false, archived.counts.iter().chain(&tail))?;
     let first = daily[&0].unwrap();
@@ -174,7 +174,7 @@ fn daily_reports_keep_exact_distinct_counts_and_show_gaps() -> Result<()> {
         accepted_through: Sequence(4),
     };
     let tail = query_tail(&local, &filter)?;
-    stage_stats_tail(&lake, &local, &filter, "stats_tail")?;
+    stage_stats_tail(&lake, &local, &filter, "report_tail")?;
     prepare_visits(&lake, &key, false)?;
     let (_, daily) = visit_metrics(&lake, &key, false, archived.counts.iter().chain(&tail))?;
     assert!(daily[&0].is_none());
@@ -297,12 +297,12 @@ fn merges_visits_across_archive_and_tail_without_adding_distinct_counts() -> Res
          CREATE TABLE archive.events (seq BIGINT, site VARCHAR, host VARCHAR, received_second BIGINT,
                                       name VARCHAR, visitor_id UUID, session_id UBIGINT,
             received_day DATE GENERATED ALWAYS AS (DATE '1970-01-01' + (received_second // 86400)::INTEGER));
-         CREATE TEMP TABLE stats_tail (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR);
+         CREATE TEMP TABLE report_tail (host VARCHAR, received_second BIGINT, name VARCHAR, details VARCHAR);
          INSERT INTO archive.events VALUES
             (1, 'one', 'a.test', 10, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1),
             (2, 'one', 'b.test', 10, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1),
             (3, 'one', 'b.test', 20, 'pageview', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 1);
-         INSERT INTO stats_tail VALUES
+         INSERT INTO report_tail VALUES
             ('a.test', 30, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',1)),
             ('a.test', 40, 'signup', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',1)),
             ('a.test', 60, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',2));",
@@ -341,7 +341,7 @@ fn merges_visits_across_archive_and_tail_without_adding_distinct_counts() -> Res
     assert_eq!(all.total_visits, Some(3));
 
     lake.execute(
-        "INSERT INTO stats_tail VALUES
+        "INSERT INTO report_tail VALUES
              ('a.test', 86401, 'pageview', json_object('visitor_id','aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee','session_id',2))",
         [],
     )?;

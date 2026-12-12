@@ -24,33 +24,27 @@ pub use types::Stats;
 use types::{Aggregate, Bucket, DailyVisits, History, HostStats, VisitMetrics};
 use visits::{prepare_visits, visit_metrics};
 
+/// Dashboard breakdowns already need the full pending rows. Reuse them for
+/// counts and visits after releasing the SQLite snapshot.
+pub(super) fn dashboard_stats(snapshot: &ScopedReport<'_>) -> Result<(CacheKey, Vec<Aggregate>)> {
+    let key = CacheKey::from_snapshot(snapshot)?;
+    let tail = if snapshot.accepted > snapshot.watermark {
+        query::staged_counts(snapshot.lake, snapshot.range.interval)?
+    } else {
+        Vec::new()
+    };
+    Ok((key, tail))
+}
+
 pub(super) fn prepare_stats(
     snapshot: &ScopedReport<'_>,
     pending: &rusqlite::Connection,
     tail_table: &str,
 ) -> Result<(CacheKey, Vec<Aggregate>)> {
-    let ScopedReport {
-        lake,
-        scope,
-        range,
-        watermark,
-        retention,
-        rolled_up,
-        ..
-    } = snapshot;
-    let key = CacheKey {
-        site: scope.site.clone(),
-        hosts: scope.hosts.clone(),
-        range: *range,
-        archived_through: *watermark,
-        retention_revision: retention.revision,
-        summary_after: retention.before,
-        summary_first_seq: snapshot.summary_first_seq()?,
-        rolled_up: *rolled_up,
-    };
+    let key = CacheKey::from_snapshot(snapshot)?;
     let filter = snapshot.pending();
     let tail = query_tail(pending, &filter)?;
-    stage_stats_tail(lake, pending, &filter, tail_table)?;
+    stage_stats_tail(snapshot.lake, pending, &filter, tail_table)?;
     Ok((key, tail))
 }
 

@@ -25,6 +25,21 @@ pub(super) fn query_tail(
     rows.map(|row| aggregate(row?, History::Raw)).collect()
 }
 
+pub(super) fn staged_counts(
+    lake: &duckdb::Connection,
+    interval: super::Interval,
+) -> Result<Vec<Aggregate>> {
+    let mut statement = lake.prepare(&metric_sql(
+        "SELECT received_second // $1 * $1 AS bucket, host, count(*),
+                count(*) FILTER (WHERE {is_pageview})
+         FROM report_tail GROUP BY 1, 2",
+    ))?;
+    let rows = statement.query_map([interval.seconds()], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    rows.map(|row| aggregate(row?, History::Raw)).collect()
+}
+
 pub(super) fn query_archive(
     lake: &duckdb::Connection,
     key: &CacheKey,

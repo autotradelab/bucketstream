@@ -104,7 +104,7 @@ impl ReportingService {
     ) -> Result<(Stats, CacheStatus)> {
         with_snapshot(spool_path, archive, |snapshot, pending| {
             let scoped = snapshot.for_site(scope, range)?;
-            let (key, tail) = prepare_stats(&scoped, &pending, "stats_tail")?;
+            let (key, tail) = prepare_stats(&scoped, &pending, "report_tail")?;
             pending.commit()?;
             self.compute(&scoped, key, tail, refresh)
         })
@@ -132,9 +132,9 @@ impl ReportingService {
         refresh: bool,
         config: &crate::model::Site,
     ) -> Result<(Dashboard, CacheStatus)> {
-        let (key, tail) = prepare_stats(scoped, &pending, "stats_tail")?;
         crate::breakdowns::stage_tail(scoped, &pending)?;
         pending.commit()?;
+        let (key, tail) = stats::dashboard_stats(scoped)?;
         let (stats, status) =
             crate::metrics::operation("report_stats", || self.compute(scoped, key, tail, refresh))?;
         let breakdowns = crate::metrics::operation("report_breakdowns", || {
@@ -185,12 +185,12 @@ impl ReportingService {
         let mut reports = Vec::with_capacity(prepared.len());
         for (scoped, table, key, tail) in prepared {
             snapshot.lake.execute_batch(&format!(
-                "CREATE TEMP VIEW stats_tail AS SELECT * FROM {table}"
+                "CREATE TEMP VIEW report_tail AS SELECT * FROM {table}"
             ))?;
             let (report, _) = self.compute(&scoped, key, tail, false)?;
             snapshot
                 .lake
-                .execute_batch(&format!("DROP VIEW stats_tail; DROP TABLE {table}"))?;
+                .execute_batch(&format!("DROP VIEW report_tail; DROP TABLE {table}"))?;
             reports.push(report);
         }
         Ok(reports)

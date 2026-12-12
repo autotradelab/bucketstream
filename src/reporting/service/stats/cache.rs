@@ -29,6 +29,21 @@ pub(in crate::reporting::service) struct Entry {
     written: Instant,
 }
 
+impl CacheKey {
+    pub(super) fn from_snapshot(snapshot: &crate::reporting::ScopedReport<'_>) -> Result<Self> {
+        Ok(Self {
+            site: snapshot.scope.site.clone(),
+            hosts: snapshot.scope.hosts.clone(),
+            range: snapshot.range,
+            archived_through: snapshot.watermark,
+            retention_revision: snapshot.retention.revision,
+            summary_after: snapshot.retention.before,
+            summary_first_seq: snapshot.summary_first_seq()?,
+            rolled_up: snapshot.rolled_up,
+        })
+    }
+}
+
 impl ReportingService {
     pub(super) fn archive_counts(
         &self,

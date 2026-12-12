@@ -16,7 +16,7 @@ WITH identities AS (
     SELECT host, received_second, name,
            json_extract_string(details, '$.visitor_id')::UUID,
            json_extract_string(details, '$.session_id')::UBIGINT
-    FROM stats_tail
+    FROM report_tail
 )
 SELECT host, received_second, received_second // 86400 * 86400 AS day,
        {is_pageview} AS pageview, visitor, session

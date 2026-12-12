@@ -241,3 +241,37 @@ fn summary_coverage_requires_a_complete_pinned_batch() -> Result<()> {
     assert_eq!(scoped.summary_first_seq()?, None);
     Ok(())
 }
+
+#[test]
+fn dashboard_matches_standalone_stats_across_pending_hours() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let site = &fixture.sites.ordered()[0];
+    let service = ReportingService::new(false);
+    fixture.writer.execute_batch(
+        r#"UPDATE pending SET received_second = 90000,
+           details = '{"visitor_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","session_id":1}'
+           WHERE seq = 6"#,
+    )?;
+    for interval in [Interval::Hour, Interval::Day] {
+        let range = Range {
+            interval,
+            ..range("1970-01-02")?
+        };
+        let scope = || SiteScope::from_site(site);
+        let (dashboard, _) = service.dashboard(
+            &fixture.spool_path,
+            &fixture.archive,
+            scope(),
+            range,
+            true,
+            site,
+        )?;
+        let (stats, _) =
+            service.stats(&fixture.spool_path, &fixture.archive, scope(), range, true)?;
+        assert_eq!(
+            serde_json::to_value(dashboard.stats)?,
+            serde_json::to_value(stats)?
+        );
+    }
+    Ok(())
+}
