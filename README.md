@@ -1,46 +1,74 @@
-# Bucketstream
+<p align="center">
+  <img src="docs/bucketstream-banner.svg" width="100%" alt="Browser events flow into a Bucketstream storage bucket and appear on a traffic chart">
+</p>
 
-**Self-hosted web analytics in one container, with history stored as Parquet in your own S3-compatible bucket.** Add a browser script to see which pages get traffic, where visitors come from, and which sessions reach goals like signup.
+<h1 align="center">Bucketstream</h1>
 
-**Bucketstream was vibe-coded with AI assistance.**
+<p align="center">
+  <strong>Self-hosted web analytics. One container. Your own S3 bucket.</strong><br>
+  Watch traffic live and keep your event history in Parquet.
+</p>
 
-Country reports use the bundled **DB-IP Country Lite snapshot from December 2026**, licensed under CC BY 4.0. [IP Geolocation by DB-IP](https://db-ip.com/) · [Dataset notice and checksums](vendor/db-ip/README.md)
+<p align="center">
+  <a href="Cargo.toml"><img alt="Rust 1.96+" src="https://img.shields.io/badge/Rust-1.96%2B-C35D38?style=flat-square&amp;logo=rust&amp;labelColor=14273D"></a>
+  <a href="#test-coverage"><img alt="Rust line coverage snapshot of 79.46%" src="https://img.shields.io/badge/Rust_coverage-79.46%25-087D72?style=flat-square&amp;labelColor=14273D"></a>
+  <a href="#how-it-stays-fast"><img alt="DuckDB 2.0.1" src="https://img.shields.io/badge/DuckDB-2.0.1-FFCF44?style=flat-square&amp;logo=duckdb&amp;labelColor=14273D"></a>
+  <a href="compose.yaml"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-246DB9?style=flat-square&amp;logo=docker&amp;logoColor=white&amp;labelColor=14273D"></a>
+  <a href="charts/bucketstream/README.md"><img alt="Helm chart" src="https://img.shields.io/badge/Helm-chart-575AB4?style=flat-square&amp;logo=helm&amp;logoColor=white&amp;labelColor=14273D"></a>
+  <a href="LICENSE"><img alt="Elastic License 2.0" src="https://img.shields.io/badge/license-ELv2-496882?style=flat-square&amp;labelColor=14273D"></a>
+</p>
 
-Bucketstream is source-available under the [Elastic License 2.0](LICENSE). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
+<p align="center">
+  <a href="#try-it-locally">Quick start</a> ·
+  <a href="#dashboard">Dashboard</a> ·
+  <a href="docs/tracking.md">Tracking</a> ·
+  <a href="#performance">Benchmarks</a> ·
+  <a href="#quickstart-with-hetzner-object-storage">Deploy</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-The API needs no persistent volume. It acknowledges events locally. By default, the archive worker flushes to S3 every 30 seconds or when 32,768 events are pending, whichever comes first. If the temporary disk disappears, events since the last successful checkpoint can be lost. **Breaking storage change.** Start this version with a fresh data directory and S3 archive prefix. [Preserve the previous archive](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment).
+---
+
+Add one script to your site to see which pages people visit, where they came from, and how often a visit turns into a signup.
+
+- **Live traffic.** Check the last five minutes of activity across your sites, then drill into a single domain.
+- **Goals and funnels.** Track custom events and see where visitors drop off between steps like viewing `/pricing` and signing up.
+- **Storage you control.** DuckDB queries Parquet files in your S3-compatible bucket alongside recent events in SQLite. The API needs no persistent volume.
+
+> [!WARNING]
+> **Upgrading an existing deployment?** The storage format has changed. [Preserve your old archive](docs/ducklake-catalog-checkpoints.md#upgrade-an-existing-deployment) and start with a fresh data directory and S3 prefix.
 
 ## Try it locally
 
-> [!IMPORTANT]
-> The Compose demos bind to localhost. Bucketstream has no built-in dashboard authentication.
-> For remote dashboard access, configure your own authentication and authorization with an access
-> gateway such as OAuth2 Proxy or Cloudflare Access, and block direct access to the dashboard service.
-> Keep health probes and metrics private. The public HTTPS collector needs only `/api/event` and,
-> if Bucketstream hosts your browser tracker, `/tracker.js`. [Deployment security](docs/deployment.md#expose-the-listeners)
+Run these commands from the repository root with Docker Compose. The demo starts a local RustFS bucket and registers `example.com`, so you can try it without a cloud account.
 
-From the repository root, start the RustFS demo and send a pageview for the seeded example site.
+**1. Start the demo.**
 
 ```sh
 docker compose up --build --wait
+```
+
+**2. Send a pageview for `/pricing`.**
+
+```sh
 curl -fsS http://127.0.0.1:8080/api/event \
   -H 'Content-Type: application/json' \
   -d '{"domain":"example.com","name":"pageview","url":"https://example.com/pricing"}'
 ```
 
-Open the dashboard, select **example.com**, and check the five-minute live count. Run `docker compose down` to stop the demo and retain its RustFS bucket. The API container keeps no persistent volume. [Local dashboard](http://127.0.0.1:8081/) · [Local deployment guide](docs/deployment.md#local-demo-with-rustfs)
+**3. [Open the dashboard](http://127.0.0.1:8081/)** and select **example.com**. Look for the pageview in the five-minute live count.
+
+Run `docker compose down` to stop the demo and keep the RustFS bucket. [Local deployment guide](docs/deployment.md#local-demo-with-rustfs)
+
+> [!IMPORTANT]
+> The demo binds to localhost. **Bucketstream has no built-in dashboard authentication.** For remote access, put the dashboard behind an access gateway such as OAuth2 Proxy or Cloudflare Access and block direct access. Keep health probes and metrics private. Only `/api/event` and, if you serve the tracker, `/tracker.js` need public HTTPS access. [Deployment security](docs/deployment.md#expose-the-listeners)
 
 ## Dashboard
 
-<details open>
-<summary>Dashboard overview</summary>
-
 [![Overview page](docs/screenshots/overview.png)](docs/screenshots/overview.png)
 
-</details>
-
 <details>
-<summary>Page analytics</summary>
+<summary>View a single site’s traffic and page analytics</summary>
 
 [![Page analytics dashboard](docs/screenshots/site-report.png)](docs/screenshots/site-report.png)
 
@@ -79,6 +107,8 @@ Realtime reads during ingestion took **3.56 ms** at p95.
 ## How it stays fast
 
 The Rust server groups up to 256 events into one SQLite transaction. Once it commits, the server can acknowledge the whole batch while a background worker writes the events to S3.
+
+By default, the worker flushes every 30 seconds or when 32,768 events are pending, whichever comes first. **An accepted event can still be lost** if temporary storage disappears before the next successful checkpoint. [Storage and recovery](#storage-and-recovery)
 
 The timing annotations below come from earlier local benchmarks.
 
@@ -149,6 +179,9 @@ AWS_SECRET_ACCESS_KEY=your-hetzner-secret-key
 
 Use the [included Hetzner Compose file](compose.hetzner.yaml). Both ports bind to loopback. Site administration is disabled by default. Set `BUCKETSTREAM_SITE_ADMIN=true` in `.env.hetzner` only if all dashboard users are authorized to add sites and edit goals and funnels.
 
+<details>
+<summary>View the complete Docker Compose configuration</summary>
+
 The complete PoC below is also available as `compose.hetzner.yaml` in the repository root.
 
 ```yaml
@@ -218,6 +251,8 @@ services:
       retries: 20
     stop_grace_period: 35s # Give SIGTERM time to flush pending events and publish the checkpoint.
 ```
+
+</details>
 
 Start the container.
 
@@ -300,11 +335,30 @@ Open the dashboard and select **example.com**. To collect browser traffic, confi
 
 ## Documentation
 
-[Tracking, funnels, and API](docs/tracking.md) · [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Helm chart](charts/bucketstream/README.md) · [Development](docs/development.md)
+| Task | Guides |
+| --- | --- |
+| Track your site | [Browser tracker](docs/tracking.md#install-the-browser-tracker) · [Goals](docs/tracking.md#set-up-a-custom-event-goal) · [Funnels](docs/tracking.md#build-a-session-funnel) · [API](docs/tracking.md#api) |
+| Deploy Bucketstream | [AWS S3](docs/deployment.md#host-with-aws-s3) · [Hetzner](#quickstart-with-hetzner-object-storage) · [Helm chart](charts/bucketstream/README.md) |
+| Operate the service | [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Environment variables](#environment-variables) · [Metrics](docs/deployment.md#operational-metrics) |
+| Explore the code | [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Benchmarks](benchmark/README.md) |
+
+## Test coverage
+
+The badge shows a local snapshot at [`6ffa0e7`](https://github.com/autotradelab/bucketstream/commit/6ffa0e7bb50c884d6bd28382bb27bcfa5a792308). **All 106 Rust tests passed**, including the optional DuckLake test. LLVM reported **79.46% line coverage** (7,372 of 9,278 lines) across `src/`, including Rust test modules. The dashboard, tracker, and Python scripts are outside this measurement.
+
+[Run the tests](docs/development.md) · [Rust workflow](.github/workflows/rust.yaml) · [Dashboard and tracker workflow](.github/workflows/tracker.yaml) · [Helm workflow](.github/workflows/helm.yaml)
+
+## Contributing
+
+Before submitting a pull request, read [Contributing to Bucketstream](CONTRIBUTING.md) and the [Contributor License Agreement](CLA.md). For private vulnerability reports, see [SECURITY.md](SECURITY.md).
+
+Bucketstream was vibe-coded with AI assistance.
 
 ## License
 
-Bucketstream is source-available under the Elastic License 2.0. [License](LICENSE) · [Third-party notices](NOTICE) · [License audit](LICENSE_AUDIT.md)
+Bucketstream is source-available under the [Elastic License 2.0](LICENSE). [Third-party notices](NOTICE) · [License audit](LICENSE_AUDIT.md)
+
+Country reports use the bundled **DB-IP Country Lite snapshot from December 2026**, licensed under CC BY 4.0. [IP Geolocation by DB-IP](https://db-ip.com/) · [Dataset notice and checksums](vendor/db-ip/README.md)
 
 ## Environment variables
 

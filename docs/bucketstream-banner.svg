@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="360" viewBox="0 0 1200 360">
+<defs>
+ <radialGradient id="sky" r=".65"><stop stop-color="#11304a"/><stop offset="1" stop-color="#050c19"/></radialGradient>
+ <radialGradient id="light"><stop stop-color="#32eadc" stop-opacity=".48"/><stop offset="1" stop-color="#24d9d3" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="6" cy="4" r="1" fill="#6ba6c7" opacity=".29"/></pattern>
+ <linearGradient id="steel"><stop stop-color="#284966"/><stop offset=".04" stop-color="#86afc6"/><stop offset=".09" stop-color="#477291"/><stop offset=".26" stop-color="#1b374f"/><stop offset=".54" stop-color="#101d32"/><stop offset=".82" stop-color="#0b1629"/><stop offset=".95" stop-color="#28495e"/><stop offset="1" stop-color="#82ecdf"/></linearGradient>
+ <linearGradient id="edge" x2=".28" y2="1"><stop stop-color="#c5eafa"/><stop offset=".5" stop-color="#4f7194"/><stop offset=".89" stop-color="#244360"/><stop offset="1" stop-color="#7fe2da"/></linearGradient>
+ <linearGradient id="glass" x2=".64" y2="1"><stop stop-color="#24445c"/><stop offset=".46" stop-color="#10233a"/><stop offset="1" stop-color="#0b172b"/></linearGradient>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#0c5268"/><stop offset="1" stop-color="#65ffe3"/></linearGradient>
+ <linearGradient id="area" x2="0" y2="1"><stop stop-color="#1bffd2" stop-opacity=".59"/><stop offset="1" stop-color="#2ab9e2" stop-opacity=".05"/></linearGradient>
+ <linearGradient id="wire"><stop stop-color="#62bcff"/><stop offset=".45" stop-color="#9dffef"/><stop offset="1" stop-color="#44edd8"/></linearGradient>
+ <filter id="glow" x="-.6" y="-.6" width="2.2" height="2.2"><feGaussianBlur stdDeviation="5"/></filter>
+ <g id="dot"><circle r="11" fill="#48ffe2" filter="url(#glow)" opacity=".7"/><circle r="4.3" fill="#e1fff9" stroke="#55ffdc" stroke-width="2"/></g>
+ <g id="lines" fill="none" stroke="url(#wire)" stroke-width="1.8">
+  <path d="M259 146H356C415 146 411 100 492 100H708C789 100 785 146 844 146H942"/>
+  <path d="M259 165H373C426 165 440 143 505 143H695C760 143 774 165 827 165H942"/>
+  <path stroke="#78e6ec" d="M259 184H941"/>
+  <path d="M259 203H373C426 203 440 225 505 225H695C760 225 774 203 827 203H942"/>
+  <path d="M259 222H356C415 222 411 268 492 268H708C789 268 785 222 844 222H942"/>
+ </g>
+ <g id="window">
+  <rect x="-4" y="5" width="235" height="162" rx="14" fill="#070e1a" stroke="#2f526e" stroke-width="2"/>
+  <rect width="235" height="162" rx="14" fill="url(#glass)" stroke="url(#edge)" stroke-width="2.4"/>
+  <path d="M1 30H234" stroke="#577692"/>
+  <circle cx="18" cy="16" r="3.6" fill="#61f7da"/><circle cx="31" cy="16" r="3.6" fill="#5bacea"/><circle cx="44" cy="16" r="3.6" fill="#537398"/>
+  <rect x="68" y="12" width="148" height="8" rx="4" fill="#060f20" opacity=".55"/>
+ </g>
+ <path id="logo" d="M4 5h9m-8 4h6m-5 4h3 M14 6h2a3.5 3.5 0 0 1 0 7h-3m3 0a3.5 3.5 0 0 1 0 7h-6l1-4" fill="none" stroke="#79ffe5" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</defs>
+<rect width="1200" height="360" fill="url(#sky)"/>
+<rect width="1200" height="360" fill="url(#grid)"/>
+<ellipse cx="600" cy="285" rx="290" ry="78" fill="url(#light)"/>
+<use xlink:href="#lines" filter="url(#glow)" stroke-width="6"/><use xlink:href="#lines"/>
+<use xlink:href="#dot" x="397" y="135"/><use xlink:href="#dot" x="471" y="145"/><use xlink:href="#dot" x="348" y="184"/><use xlink:href="#dot" x="435" y="217"/><use xlink:href="#dot" x="376" y="224"/>
+<use xlink:href="#dot" x="745" y="104"/><use xlink:href="#dot" x="823" y="165"/><use xlink:href="#dot" x="776" y="184"/><use xlink:href="#dot" x="851" y="203"/><use xlink:href="#dot" x="781" y="245"/>
+<!-- Browser -->
+<g transform="translate(75 90) skewY(5)">
+ <use xlink:href="#window"/>
+ <rect x="16" y="46" width="90" height="96" rx="7" fill="#091a2b" stroke="#336280"/>
+ <path d="M47 81L34 94L47 107M75 81L88 94L75 107M66 74L56 114" fill="none" stroke="#7cfce0" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+ <path d="M125 54H185" stroke="#99cfe8" stroke-width="8" stroke-linecap="round"/>
+ <path d="M125 75H212M125 88H194M125 101H205" stroke="#416789" stroke-width="5" stroke-linecap="round"/>
+ <rect x="122" y="118" width="63" height="22" rx="5" fill="#56e3cd"/>
+ <path d="M167 130L180 168L187 154L199 166L205 160L192 148L208 144Z" fill="#e3faff" stroke="#0a1a2e" stroke-width="3" stroke-linejoin="round"/>
+</g>
+<!-- Report -->
+<g transform="translate(890 110) skewY(-5)">
+ <use xlink:href="#window"/>
+ <path d="M18 60H217M18 93H217M18 126H217" stroke="#486b88" stroke-dasharray="3 5"/>
+ <path d="M20 120L43 101L62 107L92 77L116 90L142 69L165 81L209 47V144H20Z" fill="url(#area)"/>
+ <path d="M24 144V133M44 144V120M64 144V126M84 144V110M104 144V107M124 144V116M144 144V99M164 144V105M184 144V92M204 144V80" stroke="#5bafff" stroke-width="10" opacity=".67"/>
+ <path d="M20 120L43 101L62 107L92 77L116 90L142 69L165 81L209 47" fill="none" stroke="#7bf9dc" stroke-width="4" stroke-linejoin="round"/>
+ <use xlink:href="#dot" x="209" y="47"/>
+</g>
+<!-- Storage -->
+<path d="M449 273v16a151 34 0 0 0 302 0v-16" fill="url(#steel)" stroke="#315069"/>
+<ellipse cx="600" cy="274" rx="151" ry="34" fill="url(#glass)" stroke="#76e9de" stroke-width="2"/>
+<ellipse cx="600" cy="274" rx="126" ry="26" fill="#000d1d" stroke="#1c767f"/>
+<ellipse cx="600" cy="271" rx="109" ry="22" fill="#31ffdf" filter="url(#glow)"/>
+<path d="M476 86L502 264A98 23 0 0 0 698 264L724 86" fill="url(#steel)" stroke="url(#edge)" stroke-width="2"/>
+<path d="M501 255a99 24 0 0 0 198 0M480 113a120 31 0 0 0 240 0" fill="none" stroke="#061328" stroke-width="4"/>
+<path d="M501 258a99 24 0 0 0 198 0M480 116a120 31 0 0 0 240 0" fill="none" stroke="#91deeb" stroke-width="1.5" opacity=".63"/>
+<path d="M470 84v12a130 32 0 0 0 260 0V84" fill="url(#steel)" stroke="#17334a" stroke-width="2"/>
+<ellipse cx="600" cy="83" rx="130" ry="32" fill="#0b1c2f" stroke="url(#edge)" stroke-width="5"/>
+<ellipse cx="600" cy="85" rx="118" ry="25" fill="url(#water)" stroke="#91ffed" stroke-width="2.5"/>
+<ellipse cx="600" cy="79" rx="133" ry="62" fill="url(#light)"/>
+<g transform="translate(535 143) scale(5.5)"><use xlink:href="#logo" opacity=".55" filter="url(#glow)"/><use xlink:href="#logo"/></g>
+</svg>
