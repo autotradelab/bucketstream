@@ -35,7 +35,7 @@ const DEVICE_ICONS: Record<string, LucideIcon> = {
   tablet: Tablet,
 }
 
-// Keep in sync with channel labels in telemetry.rs, referrers.rs and ga4_sources.rs.
+// Keep in sync with channel labels in telemetry/attribution.rs, referrers.rs and ga4_sources.rs.
 const CHANNEL_ICONS: Record<string, LucideIcon> = {
   direct: MousePointer2,
   "organic search": Search,
