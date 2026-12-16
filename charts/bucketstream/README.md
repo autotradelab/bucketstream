@@ -24,7 +24,9 @@ No proxy sidecar is required: listeners bind to 0.0.0.0:8080 and 0.0.0.0:8081.
 2. Create a private S3 bucket (or use your existing S3-compatible service).
    The chart requires an existing bucket. Scope GetObject and PutObject to the
    archive prefix. Grant DeleteObject on the archive for compaction and
-   retention cleanup.
+   retention and checkpoint cleanup. By default the writer keeps the last
+   three catalog publications. Set `BUCKETSTREAM_CHECKPOINT_KEEP` through
+   `extraEnv` to change the count. [Check backup requirements before upgrading](../../docs/ducklake-catalog-checkpoints.md#remove-obsolete-catalog-chunks).
    Grant ListBucket on the bucket and GetObject on the site manifest key. Add
    PutObject on the manifest key for auto-setup or site administration.
    For Hetzner set `s3.region: fsn1`, `s3.urlStyle: vhost`, and endpoint

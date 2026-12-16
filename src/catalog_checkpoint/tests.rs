@@ -11,6 +11,7 @@ fn only_the_recorded_heads_may_survive_a_restart() -> Result<()> {
         snapshot_id: Some(42),
         catalog_bytes: 1,
         chunks: vec![chunk_digest(b"a")],
+        previous: vec![],
     };
     let mut candidate = published.clone();
     candidate.chunks[0] = chunk_digest(b"b");
@@ -149,6 +150,7 @@ fn manifest(watermark: i64, data: &[u8]) -> Manifest {
         snapshot_id: Some(1),
         catalog_bytes: data.len() as u64,
         chunks: data.chunks(CHUNK_BYTES).map(chunk_digest).collect(),
+        previous: vec![],
     }
 }
 
@@ -528,5 +530,139 @@ async fn retries_interrupted_publication_and_restores_the_published_catalog() ->
             row.get(0)
         })?;
     assert_eq!(snapshot, 1);
+    Ok(())
+}
+
+#[actix_web::test]
+async fn keeps_last_publications_across_restart_and_collects_only_unreferenced_chunks() -> Result<()>
+{
+    use actix_web::http::Method;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct Store {
+        head: Option<Vec<u8>>,
+        chunks: HashMap<String, Vec<u8>>,
+        deletes: Vec<String>,
+        changed: bool,
+        fail_delete: bool,
+    }
+
+    let stored = Arc::new(Mutex::new(Store::default()));
+    let server = stored.clone();
+    let s3 = MockS3::start(move |request, body| {
+        let mut state = server.lock().unwrap();
+        let latest = request.path().ends_with("/latest.json");
+        if request.method() == Method::PUT {
+            if latest {
+                state.head = Some(body.to_vec());
+            } else {
+                state
+                    .chunks
+                    .insert(request.path().to_owned(), body.to_vec());
+            }
+            return manifest_response(vec![], "\"head\"");
+        }
+        if latest {
+            let tag = if state.changed {
+                "\"changed\""
+            } else {
+                "\"head\""
+            };
+            return state
+                .head
+                .as_ref()
+                .map_or_else(object_missing, |b| manifest_response(b.clone(), tag));
+        }
+        if request.method() == Method::POST {
+            state
+                .deletes
+                .push(String::from_utf8(body.to_vec()).unwrap());
+            return HttpResponse::Ok()
+                .content_type("application/xml")
+                .body(if state.fail_delete {
+                    "<DeleteResult><Error><Code>AccessDenied</Code></Error></DeleteResult>"
+                } else {
+                    "<DeleteResult/>"
+                });
+        }
+        if request.query_string().contains("list-type=2") {
+            let Some(bytes) = &state.head else {
+                return empty_listing();
+            };
+            if request.query_string().contains("start-after") {
+                return empty_listing();
+            }
+            let head: Manifest = serde_json::from_slice(bytes).unwrap();
+            let prefix = "events/_bucketstream/catalog-v1/chunks/";
+            let mut keys = vec![
+                format!("{prefix}notes"),
+                format!("elsewhere/{}", chunk_digest(b"other")),
+            ];
+            for version in std::iter::once(&head).chain(&head.previous) {
+                keys.extend(version.chunks.iter().map(|d| format!("{prefix}{d}")));
+            }
+            keys.push(format!("{prefix}{}", chunk_digest(b"orphan")));
+            let entries = keys
+                .iter()
+                .map(|k| format!("<Contents><Key>{k}</Key></Contents>"))
+                .collect::<String>();
+            return HttpResponse::Ok()
+                .content_type("application/xml")
+                .body(format!(
+                    "<ListBucketResult><IsTruncated>true</IsTruncated>{entries}</ListBucketResult>"
+                ));
+        }
+        state
+            .chunks
+            .get(request.path())
+            .map_or_else(object_missing, |b| HttpResponse::Ok().body(b.clone()))
+    })?;
+    let dir = TestDirectory::new()?;
+    let mut writer = s3.open(&dir).await?;
+    assert_eq!(writer.gc_wait(), Some(Duration::ZERO));
+    assert_eq!(writer.collect_page(None).await?, None);
+    let lake = test_lake()?;
+    for seq in 1..=4 {
+        lake.execute_batch(&format!(
+            "UPDATE __ducklake_metadata_archive.ducklake_snapshot SET snapshot_id = {seq}"
+        ))?;
+        writer.save(&lake, Sequence(seq)).await?;
+    }
+    drop(writer);
+    let fresh = TestDirectory::new()?;
+    let mut writer = s3.open(&fresh).await?;
+    let head = writer.remote.as_ref().unwrap().manifest.clone();
+    assert_eq!(head.watermark, 4);
+    assert_eq!(
+        head.previous
+            .iter()
+            .map(|m| m.watermark)
+            .collect::<Vec<_>>(),
+        [3, 2]
+    );
+    assert!(head.previous.iter().all(|m| m.previous.is_empty()));
+    assert!(head.history(1).is_empty());
+    writer.pending = Some(head);
+    assert!(writer.collect_page(None).await.is_err());
+    writer.pending = None;
+    stored.lock().unwrap().changed = true;
+    assert!(writer.collect_page(None).await.is_err());
+    assert!(stored.lock().unwrap().deletes.is_empty());
+    stored.lock().unwrap().changed = false;
+    stored.lock().unwrap().fail_delete = true;
+    assert!(writer.collect_page(None).await.is_err());
+    stored.lock().unwrap().fail_delete = false;
+    let cursor = writer.collect_page(None).await?.unwrap();
+    assert_eq!(writer.collect_page(Some(&cursor)).await?, None);
+    let state = stored.lock().unwrap();
+    assert_eq!(state.deletes.len(), 2);
+    for xml in &state.deletes {
+        assert_eq!(xml.matches("<Key>").count(), 1);
+        assert!(xml.contains(&format!(
+            "<Key>events/_bucketstream/catalog-v1/chunks/{}</Key>",
+            chunk_digest(b"orphan")
+        )));
+    }
     Ok(())
 }

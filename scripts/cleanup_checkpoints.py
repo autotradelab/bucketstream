@@ -19,6 +19,13 @@ GRACE = dt.timedelta(days=7)
 
 def references(data, archive):
     manifest = json.loads(data)
+    protected = set()
+    for entry in [manifest, *manifest.get("previous", [])]:
+        protected.update(checkpoint_chunks(entry, archive))
+    return protected
+
+
+def checkpoint_chunks(manifest, archive):
     chunks = manifest["chunks"]
     size = manifest["catalog_bytes"]
     if not (

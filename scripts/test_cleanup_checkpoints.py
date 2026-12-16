@@ -90,6 +90,11 @@ class CleanupTests(unittest.TestCase):
             self.fail(operation)
         return subprocess.CompletedProcess(args, 0, json.dumps(response).encode())
 
+    def test_embedded_history_is_protected(self):
+        head = json.loads(manifest(LIVE))
+        head["previous"] = [json.loads(manifest(SAVED))]
+        self.assertEqual(gc.references(json.dumps(head), ARCHIVE), {LIVE, SAVED})
+
     def test_only_old_unreferenced_chunks_across_all_pages_are_removed(self):
         gc.cleanup(self.directory, [self.backup], False)
         self.assertEqual(self.deleted, [])
