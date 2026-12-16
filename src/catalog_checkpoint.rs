@@ -17,7 +17,10 @@ use crate::{
     model::Sequence,
 };
 
+mod gc;
+
 const CHUNK_BYTES: usize = 32 * 1024;
+const DEFAULT_KEEP: usize = 3;
 const MANIFEST_BYTES: usize = 32 * 1024 * 1024;
 const JOURNAL: &str = "catalog-checkpoint.json";
 
@@ -30,6 +33,41 @@ struct Manifest {
     snapshot_id: Option<i64>,
     catalog_bytes: u64,
     chunks: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    previous: Vec<Manifest>,
+}
+
+impl Manifest {
+    fn history(&self, keep: usize) -> Vec<Self> {
+        std::iter::once(self)
+            .chain(&self.previous)
+            .take(keep - 1)
+            .map(|m| Self {
+                format: m.format,
+                archive: m.archive.clone(),
+                watermark: m.watermark,
+                snapshot_id: m.snapshot_id,
+                catalog_bytes: m.catalog_bytes,
+                chunks: m.chunks.clone(),
+                previous: Vec::new(),
+            })
+            .collect()
+    }
+
+    fn valid(&self, archive: &str) -> bool {
+        self.format == 1
+            && self.archive == archive
+            && self.watermark >= 0
+            && self.catalog_bytes > 0
+            && self.catalog_bytes.div_ceil(CHUNK_BYTES as u64) == self.chunks.len() as u64
+    }
+
+    fn retained_chunks(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self)
+            .chain(&self.previous)
+            .flat_map(|m| &m.chunks)
+            .map(String::as_str)
+    }
 }
 
 struct Remote {
@@ -135,6 +173,8 @@ pub struct CatalogCheckpoint {
     runtime: tokio::runtime::Handle,
     remote: Option<Remote>,
     pending: Option<Manifest>,
+    keep: usize,
+    gc: Option<gc::Schedule>,
 }
 
 impl CatalogCheckpoint {
@@ -144,6 +184,21 @@ impl CatalogCheckpoint {
             Ok("false") => return Ok(None),
             _ => anyhow::bail!("BUCKETSTREAM_DUCKLAKE_CHECKPOINTS must be true or false"),
         }
+        let gc_enabled = match std::env::var("BUCKETSTREAM_CHECKPOINT_GC").as_deref() {
+            Ok("true") | Err(std::env::VarError::NotPresent) => true,
+            Ok("false") => false,
+            _ => anyhow::bail!("BUCKETSTREAM_CHECKPOINT_GC must be true or false"),
+        };
+        let keep = match std::env::var("BUCKETSTREAM_CHECKPOINT_KEEP") {
+            Err(std::env::VarError::NotPresent) => DEFAULT_KEEP,
+            value => value?
+                .parse::<usize>()
+                .context("invalid BUCKETSTREAM_CHECKPOINT_KEEP")?,
+        };
+        ensure!(
+            (1..=32).contains(&keep),
+            "BUCKETSTREAM_CHECKPOINT_KEEP must be 1 to 32"
+        );
         let sdk = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         let client = Client::from_conf(
             aws_sdk_s3::config::Builder::from(&sdk)
@@ -156,9 +211,12 @@ impl CatalogCheckpoint {
                 )
                 .build(),
         );
-        Ok(Some(
-            Self::open_with_client(directory, &config.data_path, client).await?,
-        ))
+        let mut checkpoint = Self::open_with_client(directory, &config.data_path, client).await?;
+        checkpoint.keep = keep;
+        if !gc_enabled {
+            checkpoint.gc = None;
+        }
+        Ok(Some(checkpoint))
     }
 
     async fn open_with_client(
@@ -184,6 +242,8 @@ impl CatalogCheckpoint {
             runtime: tokio::runtime::Handle::current(),
             remote: None,
             pending: None,
+            keep: DEFAULT_KEEP,
+            gc: Some(gc::Schedule::default()),
         };
         checkpoint.remote = checkpoint.read_remote().await?;
         let catalog = directory.join(DUCKLAKE_CATALOG_FILE);
@@ -268,13 +328,18 @@ impl CatalogCheckpoint {
         let data = limited_body(object.body, MANIFEST_BYTES).await?;
         let manifest: Manifest = serde_json::from_slice(&data)?;
         ensure!(
-            manifest.format == 1
-                && manifest.archive == self.archive
-                && manifest.watermark >= 0
-                && manifest.catalog_bytes > 0
-                && manifest.catalog_bytes.div_ceil(CHUNK_BYTES as u64)
-                    == manifest.chunks.len() as u64,
+            manifest.valid(&self.archive)
+                && manifest
+                    .previous
+                    .iter()
+                    .all(|m| m.previous.is_empty() && m.valid(&self.archive)),
             "invalid catalog checkpoint manifest"
+        );
+        ensure!(
+            manifest
+                .retained_chunks()
+                .all(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit())),
+            "invalid checkpoint chunk digest"
         );
         Ok(Some(Remote { manifest, etag }))
     }
@@ -300,10 +365,6 @@ impl CatalogCheckpoint {
                 continue;
             }
 
-            ensure!(
-                digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid checkpoint chunk digest"
-            );
             let object = self
                 .client
                 .get_object()
@@ -367,6 +428,7 @@ impl CatalogCheckpoint {
             if actual.as_ref().is_some_and(|r| r.manifest == *pending) {
                 self.record(Some(pending), None)?;
                 self.remote = actual;
+                self.request_gc();
             } else {
                 ensure!(
                     actual.as_ref().map(|r| &r.etag) == self.remote.as_ref().map(|r| &r.etag),
@@ -410,6 +472,10 @@ impl CatalogCheckpoint {
             snapshot_id: Some(snapshot_id),
             catalog_bytes: file.metadata()?.len(),
             chunks: Vec::new(),
+            previous: self
+                .remote
+                .as_ref()
+                .map_or_else(Vec::new, |r| r.manifest.history(self.keep)),
         };
         let mut uploaded = 0;
         loop {
@@ -435,7 +501,11 @@ impl CatalogCheckpoint {
             }
             manifest.chunks.push(digest);
         }
-        let bytes = serde_json::to_vec(&manifest)?;
+        let mut bytes = serde_json::to_vec(&manifest)?;
+        // Never block a current publication because optional history grew too large.
+        while bytes.len() > MANIFEST_BYTES && manifest.previous.pop().is_some() {
+            bytes = serde_json::to_vec(&manifest)?;
+        }
         ensure!(
             bytes.len() <= MANIFEST_BYTES,
             "catalog checkpoint manifest exceeds size budget"
@@ -482,6 +552,7 @@ impl CatalogCheckpoint {
         self.record(Some(&manifest), None)?;
         self.remote = Some(Remote { manifest, etag });
         self.pending = None;
+        self.request_gc();
         println!(
             "Published DuckLake catalog checkpoint through sequence {} (snapshot {snapshot_id}); uploaded {uploaded} chunk bytes",
             watermark.0

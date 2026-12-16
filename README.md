@@ -420,6 +420,8 @@ These tables list Bucketstream settings, the S3 variables used by its examples, 
 | `BUCKETSTREAM_S3_URI` | Required | Archive location, such as `s3://bucket/events/`. |
 | `BUCKETSTREAM_SITES_S3_URI` | Required | Private site manifest, such as `s3://bucket/config/sites.json`. The object must sit outside the archive prefix. |
 | `BUCKETSTREAM_DUCKLAKE_CHECKPOINTS` | `true` | Publish DuckLake catalog checkpoints to S3. Both Compose examples require `true`. Legacy installations with retained storage can opt out with `false`. Helm requires `persistence.ephemeral: false` for `ducklakeCheckpoints: false`. |
+| `BUCKETSTREAM_CHECKPOINT_KEEP` | `3` | Keep this many published catalog checkpoints including the current one (1–32). |
+| `BUCKETSTREAM_CHECKPOINT_GC` | `true` | Reclaim chunks outside the retained checkpoints. Disable before relying on separately saved manifests. [Cleanup and permissions](docs/ducklake-catalog-checkpoints.md#remove-obsolete-catalog-chunks) |
 | `BUCKETSTREAM_FLUSH_SECONDS` | `30` | Archive interval in seconds, from 1 to 86,400. |
 | `BUCKETSTREAM_COMPACT_SECONDS` | `900` | Base delay between passes. A full pass shortens the next delay to one quarter. Set to `0` to disable compaction. |
 | `BUCKETSTREAM_ARCHIVE_BATCH_SIZE` | `32768` | Pending event count that triggers an early flush and maximum events per archive transaction, from 1 to 100,000. |

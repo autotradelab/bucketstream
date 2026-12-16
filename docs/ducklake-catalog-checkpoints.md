@@ -140,10 +140,29 @@ catalog, WAL, spool and query spill.
 
 ## Remove obsolete catalog chunks
 
-DuckLake retention removes rows from the active archive. Old checkpoint
-chunks can still contain inlined data, including session and visitor IDs,
-until you remove them. A blanket age rule can damage a current checkpoint
-because unchanged chunks are reused.
+By default the writer keeps the last **three successful catalog publications**.
+Set `BUCKETSTREAM_CHECKPOINT_KEEP` to an integer from 1 to 32. A value of 1
+keeps only the current checkpoint. Changes take effect at the next publication.
+The conditional write to `latest.json` includes the older manifests in
+`previous`, newest first. The writer drops the oldest entries first if the
+manifest would exceed 32 MiB. A failed publication does not rotate history.
+
+At startup and after publication, the single archive writer scans
+`_bucketstream/catalog-v1/chunks/` in pages of 500. It checks the current
+manifest before deleting chunks that no retained publication references,
+regardless of age. Cleanup requires list, read and delete permissions.
+Failures are logged and retried. Versioned buckets can retain noncurrent
+object versions. Never use blanket expiration on live chunks.
+
+Recovery loads the newest checkpoint. Older entries preserve catalog data,
+including potentially sensitive inlined rows, and do not pin Parquet files
+against DuckLake cleanup. For independent backups, copy the manifests,
+chunks and corresponding Parquet files together. Set
+`BUCKETSTREAM_CHECKPOINT_GC=false` **before upgrading** if external manifests
+depend on the original chunks. Use only one writer and stop it before
+restoring an older backup.
+
+### Optional offline cleanup
 
 For an unversioned bucket, stop **every** writer and restore operation using
 the archive, including on other machines. Keep them stopped through cleanup.

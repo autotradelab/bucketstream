@@ -127,7 +127,8 @@ fn run_until_shutdown(
             schedule.next.saturating_duration_since(Instant::now()),
             maintenance_enabled,
         );
-        check_commands!(wait);
+        let gc = checkpoint.as_ref().and_then(CatalogCheckpoint::gc_wait);
+        check_commands!(gc.map_or(wait, |delay| wait.min(delay)));
         if Instant::now() >= schedule.next {
             schedule.next = Instant::now() + writer.config.interval;
             let result = crate::metrics::operation("archive_drain", || -> Result<bool> {
@@ -210,6 +211,10 @@ fn run_until_shutdown(
                 *lake = None;
             }
             last_compaction = Instant::now();
+        }
+        check_commands!(Duration::ZERO);
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.collect_if_due();
         }
     }
 }
